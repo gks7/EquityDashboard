@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-02T14:32:49Z",
+  "generated_at": "2026-12-03T18:59:09Z",
   "rolling_window_years": 10,
   "recession_months": [],
   "bond_chart": {
@@ -302,10 +302,6 @@
       "name": "3M Treasury",
       "points": [
         {
-          "month": "2020-12",
-          "value": 0.09
-        },
-        {
           "month": "2021-01",
           "value": 0.06
         },
@@ -588,6 +584,10 @@
         {
           "month": "2026-11",
           "value": 4.32
+        },
+        {
+          "month": "2026-12",
+          "value": 4.32
         }
       ]
     },
@@ -595,10 +595,6 @@
       "id": "DGS2",
       "name": "2Y Treasury",
       "points": [
-        {
-          "month": "2020-12",
-          "value": 0.13
-        },
         {
           "month": "2021-01",
           "value": 0.11
@@ -882,6 +878,10 @@
         {
           "month": "2026-11",
           "value": 4.74
+        },
+        {
+          "month": "2026-12",
+          "value": 4.84
         }
       ]
     },
@@ -889,10 +889,6 @@
       "id": "DGS10",
       "name": "10Y Treasury",
       "points": [
-        {
-          "month": "2020-12",
-          "value": 0.93
-        },
         {
           "month": "2021-01",
           "value": 1.11
@@ -1176,6 +1172,10 @@
         {
           "month": "2026-11",
           "value": 4.93
+        },
+        {
+          "month": "2026-12",
+          "value": 5.06
         }
       ]
     },
@@ -1183,10 +1183,6 @@
       "id": "DFII10",
       "name": "10Y Real Yield",
       "points": [
-        {
-          "month": "2020-12",
-          "value": -1.06
-        },
         {
           "month": "2021-01",
           "value": -1.02
@@ -1470,6 +1466,10 @@
         {
           "month": "2026-11",
           "value": 2.78
+        },
+        {
+          "month": "2026-12",
+          "value": 2.88
         }
       ]
     },
@@ -1477,10 +1477,6 @@
       "id": "T10YIE",
       "name": "10Y Breakeven",
       "points": [
-        {
-          "month": "2020-12",
-          "value": 1.99
-        },
         {
           "month": "2021-01",
           "value": 2.13
@@ -1764,6 +1760,10 @@
         {
           "month": "2026-11",
           "value": 2.15
+        },
+        {
+          "month": "2026-12",
+          "value": 2.16
         }
       ]
     },
@@ -1914,6 +1914,10 @@
         {
           "month": "2026-11",
           "value": 0.96
+        },
+        {
+          "month": "2026-12",
+          "value": 0.94
         }
       ]
     }
@@ -1994,7 +1998,8 @@
     "2026-08",
     "2026-09",
     "2026-10",
-    "2026-11"
+    "2026-11",
+    "2026-12"
   ],
   "sections": [
     {
@@ -5257,12 +5262,8 @@
           "bad_when_high": true,
           "frequency": "D",
           "latest_value": 2.13,
-          "latest_month": "2026-11",
+          "latest_month": "2026-12",
           "sparkline": [
-            {
-              "date": "2024-12",
-              "value": 2.3
-            },
             {
               "date": "2025-01",
               "value": 2.3
@@ -5354,15 +5355,13 @@
             {
               "date": "2026-11",
               "value": 2.13
+            },
+            {
+              "date": "2026-12",
+              "value": 2.13
             }
           ],
           "cells": [
-            {
-              "month": "2020-12",
-              "value": 2.03,
-              "z": -0.351,
-              "color": "#cec996"
-            },
             {
               "month": "2021-01",
               "value": 2.05,
@@ -5787,6 +5786,12 @@
               "month": "2026-11",
               "value": 2.13,
               "z": 0.039,
+              "color": "#fed675"
+            },
+            {
+              "month": "2026-12",
+              "value": 2.13,
+              "z": 0.036,
               "color": "#fed675"
             }
           ]
@@ -6883,7 +6888,7 @@
           "transform_label": "Thousands",
           "bad_when_high": true,
           "frequency": "W",
-          "latest_value": 189.0,
+          "latest_value": 181.0,
           "latest_month": "2026-11",
           "sparkline": [
             {
@@ -6980,7 +6985,7 @@
             },
             {
               "date": "2026-11",
-              "value": 189.0
+              "value": 181.0
             }
           ],
           "cells": [
@@ -7412,9 +7417,9 @@
             },
             {
               "month": "2026-11",
-              "value": 189.0,
-              "z": -0.29,
-              "color": "#d6cc90"
+              "value": 181.0,
+              "z": -0.303,
+              "color": "#d4cb92"
             }
           ]
         },
@@ -12314,12 +12319,8 @@
           "bad_when_high": true,
           "frequency": "W",
           "latest_value": 7.21,
-          "latest_month": "2026-11",
+          "latest_month": "2026-12",
           "sparkline": [
-            {
-              "date": "2024-12",
-              "value": 6.85
-            },
             {
               "date": "2025-01",
               "value": 6.95
@@ -12411,15 +12412,13 @@
             {
               "date": "2026-11",
               "value": 7.21
+            },
+            {
+              "date": "2026-12",
+              "value": 7.21
             }
           ],
           "cells": [
-            {
-              "month": "2020-12",
-              "value": 2.67,
-              "z": -2.639,
-              "color": "#2c7bb6"
-            },
             {
               "month": "2021-01",
               "value": 2.73,
@@ -12845,6 +12844,12 @@
               "value": 7.21,
               "z": 1.404,
               "color": "#ee7245"
+            },
+            {
+              "month": "2026-12",
+              "value": 7.21,
+              "z": 1.379,
+              "color": "#ef7647"
             }
           ]
         }
@@ -12860,13 +12865,9 @@
           "transform_label": "%",
           "bad_when_high": true,
           "frequency": "D",
-          "latest_value": 3.6,
-          "latest_month": "2026-11",
+          "latest_value": 3.48,
+          "latest_month": "2026-12",
           "sparkline": [
-            {
-              "date": "2024-12",
-              "value": 2.92
-            },
             {
               "date": "2025-01",
               "value": 2.68
@@ -12958,15 +12959,13 @@
             {
               "date": "2026-11",
               "value": 3.6
+            },
+            {
+              "date": "2026-12",
+              "value": 3.48
             }
           ],
           "cells": [
-            {
-              "month": "2020-12",
-              "value": null,
-              "z": null,
-              "color": "#cbd5e1"
-            },
             {
               "month": "2021-01",
               "value": null,
@@ -13392,6 +13391,12 @@
               "value": 3.6,
               "z": 1.725,
               "color": "#e1422f"
+            },
+            {
+              "month": "2026-12",
+              "value": 3.48,
+              "z": 1.281,
+              "color": "#f2844e"
             }
           ]
         },
@@ -13944,13 +13949,9 @@
           "transform_label": "%",
           "bad_when_high": false,
           "frequency": "D",
-          "latest_value": 0.19,
-          "latest_month": "2026-11",
+          "latest_value": 0.21,
+          "latest_month": "2026-12",
           "sparkline": [
-            {
-              "date": "2024-12",
-              "value": 0.33
-            },
             {
               "date": "2025-01",
               "value": 0.36
@@ -14042,15 +14043,13 @@
             {
               "date": "2026-11",
               "value": 0.19
+            },
+            {
+              "date": "2026-12",
+              "value": 0.21
             }
           ],
           "cells": [
-            {
-              "month": "2020-12",
-              "value": 0.8,
-              "z": -0.563,
-              "color": "#fdc06a"
-            },
             {
               "month": "2021-01",
               "value": 1.0,
@@ -14476,6 +14475,12 @@
               "value": 0.19,
               "z": -0.255,
               "color": "#fecd71"
+            },
+            {
+              "month": "2026-12",
+              "value": 0.21,
+              "z": -0.206,
+              "color": "#fecf72"
             }
           ]
         }
