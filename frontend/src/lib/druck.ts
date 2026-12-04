@@ -60,6 +60,8 @@ export interface DruckPayload {
 
 export interface LiveSpec {
   grp: string;
+  /** Strip column: L = equities, R = rates/credit/FX/commodities. */
+  col?: "L" | "R";
   id: string;
   name: string;
   unit: "px" | "yield" | "spread";
@@ -147,11 +149,15 @@ export function chgTone(pol: number, c: number | null | undefined): string {
   return Math.sign(c) * pol > 0 ? "text-sky-700 dark:text-sky-400" : "text-rose-700 dark:text-rose-400";
 }
 
+/** The live strip is in English, so it formats numbers en-US. */
+const nfEn = (v: number, d: number) =>
+  v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+
 export function liveVal(s: LiveSpec, v: number | null | undefined): string {
   if (v == null) return "—";
-  if (s.unit === "yield") return nf(v, 2) + "%";
-  if (s.unit === "spread") return nf(v * 100, 0) + " bp";
-  return s.pre + nf(v, s.dec);
+  if (s.unit === "yield") return nfEn(v, 2) + "%";
+  if (s.unit === "spread") return nfEn(v * 100, 0) + " bp";
+  return s.pre + nfEn(v, s.dec);
 }
 
 /** Change of a live quote against a base close: bp for yields/spreads, % otherwise. */
@@ -161,7 +167,7 @@ export function liveChg(s: LiveSpec, q: LiveQuote, base: number | null | undefin
   const bp = s.unit === "yield" || s.unit === "spread";
   const c = bp ? (q.last - base) * 100 : (q.last / base - 1) * 100;
   const a = Math.abs(c);
-  return { txt: (a < 1e-4 ? "" : sign(c)) + (bp ? nf(a, a >= 10 ? 0 : 1) + " bp" : nf(a, dec) + "%"), c };
+  return { txt: (a < 1e-4 ? "" : sign(c)) + (bp ? nfEn(a, a >= 10 ? 0 : 1) + " bp" : nfEn(a, dec) + "%"), c };
 }
 
 /** Price of a table row from live quotes, if it is a market row. */
