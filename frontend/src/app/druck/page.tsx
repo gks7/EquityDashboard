@@ -131,6 +131,11 @@ export default function DruckPage() {
     return { scored: scored.length, fav, unf, mixed: scored.length - fav - unf, latest };
   }, [data]);
 
+  const durById = useMemo(
+    () => Object.fromEntries((data?.rows ?? []).filter((r) => r.dur).map((r) => [r.id, r.dur!.v])),
+    [data],
+  );
+
   if (error) {
     return (
       <div className="max-w-7xl mx-auto pb-12">
@@ -186,7 +191,7 @@ export default function DruckPage() {
         </div>
       </div>
 
-      <LiveStrip live={live} error={liveError} />
+      <LiveStrip live={live} error={liveError} dur={durById} />
 
       {/* regime */}
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-3">
