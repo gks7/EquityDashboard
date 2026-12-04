@@ -215,6 +215,7 @@ def snapshot_prices(items):
     x = it[it.snapshot_id.isin(best.index) & (it.quantity.abs() > 0) & it.market_value.notna()].copy()
     x['px_date'] = x.snapshot_id.map(best.px_date)
     x['uv'] = x.market_value / x.quantity
+    x = x[x.uv > 0]                                          # a zero mark (e.g. a matured bond still listed) is no price
     uv = x.groupby(['px_date', 'asset_id']).uv.last().unstack().sort_index()
     kind = best.set_index('px_date').kind
     uv, kind = derive_missed_closes(x, best, uv, kind)
@@ -304,6 +305,23 @@ def coupon_schedule(asset_id, sub_class, start, end):
     return rate, out
 
 
+BOND_SUBS = ('Corporate Bond', 'US Treasury', 'Sovereign Bond')
+
+
+def maturity_of(asset_id, sub_class):
+    """Final maturity of a bond named like 'PEMEX 5.95 01/28/31' (None for perpetuals and other names)."""
+    if sub_class not in BOND_SUBS:
+        return None
+    m = COUPON_RX.match(asset_id or '')
+    if not m:
+        return None
+    y = int(m.group(4))
+    try:
+        return dt.date(y + 2000 if y < 100 else y, int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return None
+
+
 def period_b(I, uv_site, units_site=None):
     ps, led, cutover, today = I['ps'], I['led'], I['cutover'], I['today']
     days = list(pd.bdate_range(cutover, today).date)
@@ -357,6 +375,25 @@ def period_b(I, uv_site, units_site=None):
             if d in us.index:
                 last = us.loc[d].copy()
             q.loc[d] = last.values
+    redemptions_est = []
+    if use_snap:
+        # A Portfolio upload can keep listing a bond after it has been paid off (and later mark it at zero).
+        # Redeemed in the statement -> stays closed; past its maturity -> closed, redeemed at par on that date.
+        after = [d for d in days if d > ledger_end]
+        ainfo = {a['asset_id']: a for a in I['aliases']}
+        redeemed = trades[trades.type == 'REDEMPTION'].groupby('asset_id').trade_date.max()
+        prev = q.shift(1)
+        for a in assets:
+            if a in redeemed.index and redeemed[a] <= ledger_end and ledger_end in q.index and q.loc[ledger_end, a] == 0:
+                q.loc[after, a] = 0.0
+                continue
+            mat = maturity_of(a, ainfo.get(a, {}).get('sub_class', ''))
+            dm = [d for d in after if mat is not None and d >= mat]
+            if dm:
+                face = float(prev.loc[dm[0], a])
+                q.loc[dm, a] = 0.0
+                if face > 0:
+                    redemptions_est.append((dm[0], a, face))
 
     ex = trades[trades.type.isin(TRADE_TYPES) & (trades.units != 0) & (~trades.is_reversal.astype(bool))].copy()
     ex['px'] = (-ex.amount / ex.units).abs()
@@ -389,7 +426,12 @@ def period_b(I, uv_site, units_site=None):
                         amt = face * rate / 100 / 2
                         inc.loc[d, a] += amt
                         coupons_est.append((d, a, amt))
+        for d, a, face in redemptions_est:                   # principal at par, not a sale at the day's mark
+            par = 100.0 if float(uv[a].median()) > 10 else 1.0
+            net_inv.loc[d, a] = 0.0
+            inc.loc[d, a] += face * par
     I['coupons_est'] = coupons_est
+    I['redemptions_est'] = redemptions_est
     mv_open = mv.shift(1)
     mv_open.iloc[0] = mv.iloc[0]
     pnl = mv - mv_open - net_inv + inc
@@ -949,6 +991,10 @@ def reconcile(I, pab, f, anchors, adj, kinds, warnings, hwm):
         if ce:
             add('info', 'Cupons estimados pelo calendário', f"{len(ce)} cupom(ns) creditado(s) sem extrato, total US$ {sum(x[2] for x in ce):,.0f}: "
                 + ', '.join(f"{a} {d:%d/%m}" for d, a, _ in ce[-6:]))
+        re_ = I.get('redemptions_est') or []
+        if re_:
+            add('info', 'Vencimentos sem extrato', f"{len(re_)} bond(s) vencido(s) depois do extrato, resgatado(s) ao par na data de vencimento: "
+                + ', '.join(f"{a} {d:%d/%m} (face {f:,.0f})" for d, a, f in re_[-6:]))
         add('info', 'Dividendos de ações', 'sem extrato, dividendos de ações/ETFs não entram no P&L por ativo até o próximo extrato (a cota oficial do mês já os inclui).')
     add('info', 'Marca d\'água usada na provisão de performance', f"{hwm:.6f} (maior cota de fechamento de maio/novembro)")
     return checks
