@@ -46,10 +46,16 @@ BLOCKS = [
      "Spreads e oferta de crédito costumam virar antes das ações."),
     ("fx", "Dólar e câmbio",
      "Dólar forte aperta a liquidez global. Ele começou a carreira operando moedas."),
+    ("latam", "Moedas da América Latina",
+     "O real contra os vizinhos, em unidades por dólar: subindo = moeda local perdendo valor. Só contexto, fora do placar."),
     ("cmd", "Commodities e ativos reais",
      "Cobre como termômetro de crescimento; ouro e bitcoin como termômetro de confiança na moeda e de liquidez."),
     ("mkt", "Leitura interna do mercado",
      "O mercado como economista: quem lidera (cíclicos, semis, construtoras, transportes) e quão ampla é a alta."),
+    ("global", "Bolsas pelo mundo",
+     "ETFs de país em dólar (inclui o efeito câmbio). Só contexto, fora do placar."),
+    ("setores", "Setores do S&P 500 (GICS)",
+     "Um SPDR por setor GICS. Quem lidera e quem fica para trás. Só contexto, fora do placar."),
     ("inf", "Inflação",
      "Inflação subindo amarra o Fed e encurta o ciclo de liquidez."),
     ("fiscal", "Fiscal",
@@ -129,6 +135,19 @@ IND = [
       why="Iene é a moeda de funding do carry trade; valorização brusca do iene (USD/JPY caindo rápido) desmonta posições alavancadas."),
     I(id="CEW", block="fx", name="Moedas emergentes (CEW)", src="yf", unit="px", dec=2, pre="US$ ", pol=1,
       why="Cesta de moedas emergentes. Subindo = dólar fraco e apetite a risco global."),
+    # América Latina (Yahoo "XXX=X" = unidades da moeda por US$)
+    I(id="BRL=X", block="latam", name="USD/BRL (real)", src="yf", unit="px", dec=4,
+      why="A referência. Compare a variação com a dos vizinhos para separar o que é Brasil do que é dólar global."),
+    I(id="MXN=X", block="latam", name="USD/MXN (peso mexicano)", src="yf", unit="px", dec=3,
+      why="A moeda emergente mais líquida da região e a mais ligada aos EUA (comércio, nearshoring)."),
+    I(id="CLP=X", block="latam", name="USD/CLP (peso chileno)", src="yf", unit="px", dec=1,
+      why="Muito ligado ao cobre e à China."),
+    I(id="COP=X", block="latam", name="USD/COP (peso colombiano)", src="yf", unit="px", dec=0,
+      why="Ligado ao petróleo e ao risco fiscal colombiano."),
+    I(id="PEN=X", block="latam", name="USD/PEN (sol peruano)", src="yf", unit="px", dec=3,
+      why="Banco central que intervém muito: a moeda de menor volatilidade da região."),
+    I(id="ARS=X", block="latam", name="USD/ARS (peso argentino, oficial)", src="yf", unit="px", dec=0,
+      why="Câmbio oficial, com desvalorização administrada. Leia a tendência, não o dia a dia."),
     # Commodities
     I(id="HG=F", block="cmd", name="Cobre (US$/lb)", src="yf", unit="px", dec=2, pre="US$ ", pol=1,
       why="O metal mais ligado a crescimento global e investimento."),
@@ -165,6 +184,35 @@ IND = [
       why="Saldo de ações em máxima de 52 semanas menos em mínima, média de 10 dias. Em jan/2000 ele viu 13 máximas contra 242 mínimas com o índice no topo."),
     I(id="eygap", block="mkt", name="Lucro/preço do S&P − Treasury 10a", src="calc", unit="gap", dec=1, pol=1,
       why="Quanto a bolsa rende em lucro acima do título do governo. Em jan/2025 ele notou que era o pior em 20 anos. Lucro 12m das empresas do S&P (SEC), nível ancorado no P/L do SPY."),
+    # Bolsas pelo mundo (ETFs em US$)
+    I(id="EWZ", block="global", name="Brasil (EWZ)", src="yf", unit="px", dec=2, pre="US$ ",
+      why="Bolsa brasileira em dólar: soma Ibovespa e câmbio."),
+    I(id="EWJ", block="global", name="Japão (EWJ)", src="yf", unit="px", dec=2, pre="US$ ",
+      why="Japão em dólar. Iene fraco ajuda as exportadoras mas pesa no ETF em dólar."),
+    I(id="VGK", block="global", name="Europa (VGK)", src="yf", unit="px", dec=2, pre="US$ ",
+      why="Europa desenvolvida (FTSE Developed Europe), em dólar."),
+    I(id="EWY", block="global", name="Coreia do Sul (EWY)", src="yf", unit="px", dec=2, pre="US$ ",
+      why="Pesada em semicondutores e memória (Samsung, SK Hynix): termômetro do ciclo de chips e do comércio global."),
+    I(id="MCHI", block="global", name="China (MCHI)", src="yf", unit="px", dec=2, pre="US$ ",
+      why="China ampla (MSCI China), inclusive ações listadas em Hong Kong."),
+    I(id="EWT", block="global", name="Taiwan (EWT)", src="yf", unit="px", dec=2, pre="US$ ",
+      why="Quase metade em TSMC: a ponta de produção do ciclo de IA."),
+    I(id="INDA", block="global", name="Índia (INDA)", src="yf", unit="px", dec=2, pre="US$ ",
+      why="A grande emergente que mais depende de fluxo doméstico."),
+    I(id="EWW", block="global", name="México (EWW)", src="yf", unit="px", dec=2, pre="US$ ",
+      why="O par natural do EWZ na América Latina."),
+    # Setores GICS (SPDR)
+    I(id="XLK", block="setores", name="Tecnologia (XLK)", src="yf", unit="px", dec=2, pre="US$ ", why="Information Technology."),
+    I(id="XLC", block="setores", name="Comunicação (XLC)", src="yf", unit="px", dec=2, pre="US$ ", why="Communication Services."),
+    I(id="XLY", block="setores", name="Consumo discricionário (XLY)", src="yf", unit="px", dec=2, pre="US$ ", why="Consumer Discretionary."),
+    I(id="XLP", block="setores", name="Consumo básico (XLP)", src="yf", unit="px", dec=2, pre="US$ ", why="Consumer Staples."),
+    I(id="XLF", block="setores", name="Financeiro (XLF)", src="yf", unit="px", dec=2, pre="US$ ", why="Financials."),
+    I(id="XLV", block="setores", name="Saúde (XLV)", src="yf", unit="px", dec=2, pre="US$ ", why="Health Care."),
+    I(id="XLI", block="setores", name="Industrial (XLI)", src="yf", unit="px", dec=2, pre="US$ ", why="Industrials."),
+    I(id="XLE", block="setores", name="Energia (XLE)", src="yf", unit="px", dec=2, pre="US$ ", why="Energy."),
+    I(id="XLB", block="setores", name="Materiais (XLB)", src="yf", unit="px", dec=2, pre="US$ ", why="Materials."),
+    I(id="XLU", block="setores", name="Utilities (XLU)", src="yf", unit="px", dec=2, pre="US$ ", why="Utilities."),
+    I(id="XLRE", block="setores", name="Imobiliário (XLRE)", src="yf", unit="px", dec=2, pre="US$ ", why="Real Estate."),
     # Inflação
     I(id="CPILFESL", block="inf", name="Core CPI (a/a)", unit="yoy", tf="yoy", pol=-1,
       why="O dado que o mercado mais negocia."),
@@ -660,6 +708,10 @@ def main(out_path: Path = DEFAULT_OUT) -> None:
         mode = CHG_MODE[ind["unit"]]
         hz = HORIZONS[fc]
         chg = {h: chg_at(s, h, mode, fc) for h in hz}
+        # 1 day (daily series only) and year to date (vs the last value of last year)
+        d1 = change(float(s.iloc[-1]), float(s.iloc[-2]), mode) if fc == "D" and len(s) > 1 else None
+        base = s[s.index < pd.Timestamp(year=s.index[-1].year, month=1, day=1)]
+        ytd = change(float(s.iloc[-1]), float(base.iloc[-1]), mode) if len(base) else None
         sig_h = 3 if 3 in hz else 12
         sigmas = {h: chg_sigma(s, h, mode) for h in hz}
         d = direction(chg[sig_h], sigmas[sig_h])
@@ -683,7 +735,7 @@ def main(out_path: Path = DEFAULT_OUT) -> None:
             "unit": ind["unit"], "mode": mode, "dec": ind["dec"], "pre": ind["pre"], "pol": ind["pol"],
             "freq": fc, "last": float(s.iloc[-1]), "date": last_date.strftime("%Y-%m-%d"),
             "stale": (today - last_date).days > STALE_DAYS[fc],
-            "chg": {str(h): chg.get(h) for h in [1, 3, 6, 12]}, "sigH": sig_h,
+            "chg": {"1d": d1, **{str(h): chg.get(h) for h in [1, 3, 6, 12]}, "ytd": ytd}, "sigH": sig_h,
             "dir": d, "signal": signal, "inflex": inflex, "pctl": pctl, "histY": hist_years,
             "series": compact(s, fc == "D"), "ma": ma,
             # issuer down today: keep the last duration we had

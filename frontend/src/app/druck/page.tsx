@@ -14,6 +14,7 @@ import {
   fmtChg,
   fmtIso,
   fmtVal,
+  liveRowChg,
   liveRowValue,
   nf,
 } from "@/lib/druck";
@@ -236,7 +237,8 @@ export default function DruckPage() {
           <li><b>↻ virando</b> = o último mês vai contra a tendência de 6 meses. É a mudança de direção que ele procura.</li>
           <li><b>Pctl 10a</b> = percentil do valor atual nos últimos 10 anos (100 = máxima). Um número pequeno ao lado indica histórico mais curto na fonte; os spreads ICE BofA no FRED só têm ~3 anos.</li>
           <li><b>Info</b> = a direção não é boa nem ruim por si só; fica fora do placar.</li>
-          <li>O ● na coluna Último marca cotação ao vivo; variações e sinal usam o fechamento diário.</li>
+          <li>O ● na coluna Último marca cotação ao vivo. Nessas linhas, 1D e YTD também usam o preço ao vivo; 1m a 12m e o sinal usam o fechamento diário.</li>
+          <li><b>1D</b> só existe para séries diárias. <b>YTD</b> compara com o último dado do ano anterior. Juros e spreads variam em bp, taxas em pp, preços em %.</li>
         </ul>
       </details>
 
@@ -251,16 +253,18 @@ export default function DruckPage() {
             </div>
             <p className="text-[12.5px] text-slate-500 dark:text-slate-400 mb-2">{b.desc}</p>
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-x-auto">
-              <table className="w-full min-w-[880px] text-[12.5px]">
+              <table className="w-full min-w-[1000px] text-[12.5px]">
                 <thead>
                   <tr className="text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-800">
                     <th className="text-left font-medium px-4 py-2">Indicador</th>
                     <th className="text-right font-medium px-3 py-2">Último</th>
                     <th className="text-right font-medium px-3 py-2">2 anos</th>
+                    <th className="text-right font-medium px-3 py-2" title="Variação no último dia (só séries diárias)">1D</th>
                     <th className="text-right font-medium px-3 py-2">1m</th>
                     <th className="text-right font-medium px-3 py-2">3m</th>
                     <th className="text-right font-medium px-3 py-2">6m</th>
                     <th className="text-right font-medium px-3 py-2">12m</th>
+                    <th className="text-right font-medium px-3 py-2" title="No ano, contra o último dado do ano anterior">YTD</th>
                     <th className="text-right font-medium px-3 py-2" title="Percentil nos últimos 10 anos">Pctl 10a</th>
                     <th className="text-left font-medium px-3 py-2">Sinal</th>
                   </tr>
@@ -269,6 +273,7 @@ export default function DruckPage() {
                   {rows.map((r) => {
                     const isOpen = open.has(r.id);
                     const liveV = liveRowValue(r, live?.quotes);
+                    const lc = liveRowChg(r, live?.quotes);
                     const end = r.series[r.series.length - 1][0];
                     return (
                       <React.Fragment key={r.id}>
@@ -313,11 +318,18 @@ export default function DruckPage() {
                               <MiniSpark points={r.series.filter(([d]) => d >= end - 730)} width={112} height={28} />
                             </div>
                           </td>
+                          <td className={`px-3 py-2 text-right tabular-nums whitespace-nowrap ${chgTone(r.pol, lc.d1)}`}
+                            title={lc.live ? "Ao vivo, contra o fechamento anterior" : undefined}>
+                            {fmtChg(r, lc.d1)}
+                          </td>
                           {(["1", "3", "6", "12"] as const).map((h) => (
                             <td key={h} className={`px-3 py-2 text-right tabular-nums whitespace-nowrap ${chgTone(r.pol, r.chg[h])}`}>
                               {fmtChg(r, r.chg[h])}
                             </td>
                           ))}
+                          <td className={`px-3 py-2 text-right tabular-nums whitespace-nowrap ${chgTone(r.pol, lc.ytd)}`}>
+                            {fmtChg(r, lc.ytd)}
+                          </td>
                           <td className="px-3 py-2 text-right tabular-nums text-slate-700 dark:text-slate-300"
                             title={r.histY < 9.5 ? `Percentil sobre só ${nf(r.histY, 1)} anos de histórico` : undefined}>
                             {Math.round(r.pctl)}
@@ -327,7 +339,7 @@ export default function DruckPage() {
                         </tr>
                         {isOpen && (
                           <tr className="border-b border-slate-100 dark:border-slate-800/70">
-                            <td colSpan={9} className="p-0">
+                            <td colSpan={11} className="p-0">
                               <DruckChart row={r} />
                             </td>
                           </tr>
