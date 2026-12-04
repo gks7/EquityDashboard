@@ -284,6 +284,12 @@ export default function DruckPage() {
                               <ChevronRight className={`w-3.5 h-3.5 mt-0.5 shrink-0 text-slate-400 transition-transform ${isOpen ? "rotate-90" : ""}`} />
                               <div>
                                 <div className="font-medium text-slate-900 dark:text-slate-100">{r.name}</div>
+                                {r.dur && (
+                                  <div className="text-[11px] text-slate-600 dark:text-slate-300"
+                                    title={`${r.dur.label}, em ${fmtIso(r.dur.date)}. Juro +1 pp ≈ preço −${nf(r.dur.v, 1)}%.`}>
+                                    Duration {nf(r.dur.v, 2)} anos
+                                  </div>
+                                )}
                                 <div className="text-[11px] text-slate-400 dark:text-slate-500">
                                   {fmtIso(r.date)}
                                   {r.stale && (
@@ -337,7 +343,7 @@ export default function DruckPage() {
       })}
 
       <footer className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-        <span>Fontes: FRED (St. Louis Fed) e Yahoo Finance</span>
+        <span>Fontes: FRED (St. Louis Fed), Yahoo Finance; duration dos ETFs: iShares e Vanguard</span>
         <span className="text-slate-300 dark:text-slate-700">·</span>
         <span>Séries diárias aparecem semanais antes dos últimos 2 anos</span>
         {data.missing.length > 0 && (

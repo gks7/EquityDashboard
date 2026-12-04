@@ -47,7 +47,7 @@ LIVE = [
     _spec("Commodities", "BTC-USD", "Bitcoin", dec=0, pol=1),
 ]
 # Components of the market rows in the page table ("Último" column).
-TABLE_TICKERS = ["SPY", "XLY", "XLP", "SMH", "XHB", "IYT", "XRT", "IWM", "RSP", "KRE", "CEW",
+TABLE_TICKERS = ["SPY", "XLY", "XLP", "SMH", "XHB", "IYT", "XRT", "IWM", "RSP", "KRE", "CEW", "IEF", "VGIT",
                  "DX-Y.NYB", "JPY=X", "HG=F", "GC=F", "CL=F", "BTC-USD"]
 
 _lock = threading.Lock()
