@@ -36,6 +36,8 @@ export interface DruckRow {
   histY: number;
   series: DayPoint[];
   ma: DayPoint[] | null;
+  /** Bond ETFs: duration in years published by the issuer. */
+  dur?: { v: number; date: string; label: string } | null;
 }
 
 export interface DruckBlock {

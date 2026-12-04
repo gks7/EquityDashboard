@@ -101,6 +101,10 @@ IND = [
       why="A versão da curva com melhor histórico como preditor de recessão."),
     I(id="ngdpff", block="juros", name="PIB nominal (a/a) − Fed funds", src="calc", unit="gap", dec=1, pol=1,
       why="O teste dele de 2003: Fed a 1% com o PIB nominal crescendo muito mais = dinheiro barato demais. Gap positivo e subindo = política frouxa; perto de zero ou negativo = Fed apertado de verdade."),
+    I(id="IEF", block="juros", name="Treasury 7–10 anos (IEF)", src="yf", unit="px", dec=2, pre="US$ ",
+      why="ETF da iShares de Treasuries de 7 a 10 anos. Preço sobe quando o juro cai: cada 1 pp no juro move o preço em cerca de duration % no sentido oposto."),
+    I(id="VGIT", block="juros", name="Treasury intermediário 3–10 anos (VGIT)", src="yf", unit="px", dec=2, pre="US$ ",
+      why="ETF da Vanguard de Treasuries de 3 a 10 anos. Mais curto que o IEF, logo menos sensível ao juro: cada 1 pp move o preço em cerca de duration %."),
     # Crédito
     I(id="BAMLH0A0HYM2", block="credito", name="Spread high yield", unit="spread", pol=-1,
       why="O alarme mais rápido. Spreads abrindo com bolsa subindo é divergência que ele não ignora."),
@@ -339,6 +343,51 @@ def fetch_yf(tickers: list[str]) -> dict[str, pd.Series]:
     return out
 
 
+BROWSER_UA = {"User-Agent": "Mozilla/5.0"}
+
+
+def _dur_ishares(url: str) -> tuple[float, str]:
+    """Effective duration from an iShares product page (embedded JSON, HTML-escaped)."""
+    import html
+    import re
+    t = html.unescape(requests.get(url, headers=BROWSER_UA, timeout=45).text)
+    m = re.search(r'"modelOad":\{[^{}]*?"asOfDate":(\d{8})[^{}]*?"value":([\d.]+)', t)
+    if not m:
+        raise ValueError("modelOad not found")
+    d = m.group(1)
+    return float(m.group(2)), f"{d[:4]}-{d[4:6]}-{d[6:]}"
+
+
+def _dur_vanguard(ticker: str) -> tuple[float, str]:
+    """Average duration from Vanguard's fund characteristics API ("4.8 years")."""
+    r = requests.get(f"https://investor.vanguard.com/vmf/api/{ticker}/characteristic",
+                     headers=BROWSER_UA, timeout=45)
+    r.raise_for_status()
+    f = r.json()["fixedIncomeCharacteristic"]["fund"]
+    return float(f["averageDuration"].split()[0]), f["averageDurationDate"][:10]
+
+
+# Bond ETF duration, from the issuer: id -> (fetcher, arg, label)
+DURATION = {
+    "IEF": (_dur_ishares, "https://www.ishares.com/us/products/239456/ishares-710-year-treasury-bond-etf",
+            "Duration efetiva (iShares)"),
+    "VGIT": (_dur_vanguard, "VGIT", "Duration média (Vanguard)"),
+}
+
+
+def fetch_duration(tid: str) -> dict | None:
+    fn, arg, label = DURATION[tid]
+    for attempt in range(3):
+        try:
+            v, d = fn(arg)
+            return {"v": v, "date": d, "label": label}
+        except Exception as e:  # noqa: BLE001
+            err = e
+            time.sleep(2 * (attempt + 1))
+    print(f"  duration {tid}: FAILED ({err})", file=sys.stderr)
+    return None
+
+
 def load_sp500() -> dict | None:
     try:
         return json.loads(SP500_JSON.read_text(encoding="utf-8"))
@@ -500,8 +549,9 @@ def main(out_path: Path = DEFAULT_OUT) -> None:
     tsy: dict[str, pd.Series] = {}
     for q in TREASURY_QUERIES:  # one at a time: the API chokes on parallel calls
         tsy.update(fetch_treasury(q))
+    durs = {t: fetch_duration(t) for t in DURATION}
     sp = load_sp500()
-    brd = fetch_breadth([c["ticker"] for c in sp["companies"]]) if sp else {}
+    brd =fetch_breadth([c["ticker"] for c in sp["companies"]]) if sp else {}
 
     raw: dict[str, pd.Series] = {}
     # séries diretas
@@ -636,6 +686,8 @@ def main(out_path: Path = DEFAULT_OUT) -> None:
             "chg": {str(h): chg.get(h) for h in [1, 3, 6, 12]}, "sigH": sig_h,
             "dir": d, "signal": signal, "inflex": inflex, "pctl": pctl, "histY": hist_years,
             "series": compact(s, fc == "D"), "ma": ma,
+            # issuer down today: keep the last duration we had
+            "dur": durs.get(ind["id"]) or prev_rows.get(ind["id"], {}).get("dur"),
         })
 
     blocks = []
