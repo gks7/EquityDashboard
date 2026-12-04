@@ -48,7 +48,10 @@ LIVE = [
 ]
 # Components of the market rows in the page table ("Último" column).
 TABLE_TICKERS = ["SPY", "XLY", "XLP", "SMH", "XHB", "IYT", "XRT", "IWM", "RSP", "KRE", "CEW", "IEF", "VGIT",
-                 "DX-Y.NYB", "JPY=X", "HG=F", "GC=F", "CL=F", "BTC-USD"]
+                 "DX-Y.NYB", "JPY=X", "HG=F", "GC=F", "CL=F", "BTC-USD",
+                 "BRL=X", "MXN=X", "CLP=X", "COP=X", "PEN=X", "ARS=X",
+                 "EWZ", "EWJ", "VGK", "EWY", "MCHI", "EWT", "INDA", "EWW",
+                 "XLK", "XLC", "XLF", "XLV", "XLI", "XLE", "XLB", "XLU", "XLRE"]
 
 _lock = threading.Lock()
 _cache = {"t": 0.0, "data": None}
@@ -77,7 +80,7 @@ def _quote(tk):
 
 def _build():
     tickers = sorted({s["id"] for s in LIVE if s["id"] != "curva"} | set(TABLE_TICKERS) | {"^TNX", "^IRX"})
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    with ThreadPoolExecutor(max_workers=12) as ex:
         quotes = {tk: q for tk, q in zip(tickers, ex.map(_quote, tickers)) if q}
     a, b = quotes.get("^TNX"), quotes.get("^IRX")
     if a and b:

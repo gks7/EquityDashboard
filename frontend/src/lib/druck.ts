@@ -27,7 +27,8 @@ export interface DruckRow {
   last: number;
   date: string;
   stale: boolean;
-  chg: Record<"1" | "3" | "6" | "12", number | null>;
+  /** "1d" = last daily change (daily series only); "ytd" = vs last value of the previous year. */
+  chg: Record<"1" | "3" | "6" | "12", number | null> & Partial<Record<"1d" | "ytd", number | null>>;
   sigH: number;
   dir: -1 | 0 | 1;
   signal: -1 | 0 | 1 | null;
@@ -166,7 +167,33 @@ export function liveRowValue(r: DruckRow, quotes: Record<string, LiveQuote> | un
   return null;
 }
 
-export type BlockTone = "good" | "bad" | "mixed" | "info";
+/** Previous close of a market row from live quotes. */
+function livePrev(r: DruckRow, quotes: Record<string, LiveQuote>): number | null {
+  if (r.src === "yf") return quotes[r.id]?.prev ?? null;
+  if (r.src === "ratio" && r.a && r.b) {
+    const pa = quotes[r.a]?.prev, pb = quotes[r.b]?.prev;
+    return pa && pb ? pa / pb : null;
+  }
+  return null;
+}
+
+/** 1D and YTD % for a market row, re-based on the live price; falls back to the daily file. */
+export function liveRowChg(r: DruckRow, quotes: Record<string, LiveQuote> | undefined):
+  { d1: number | null; ytd: number | null; live: boolean } {
+  const d1 = r.chg["1d"] ?? null, ytd = r.chg.ytd ?? null;
+  const last = liveRowValue(r, quotes);
+  const prev = quotes ? livePrev(r, quotes) : null;
+  if (last == null || r.mode !== "pct") return { d1, ytd, live: false };
+  // YTD base implied by the file: last / (1 + ytd)
+  const base = ytd != null ? r.last / (1 + ytd / 100) : null;
+  return {
+    d1: prev ? (last / prev - 1) * 100 : d1,
+    ytd: base ? (last / base - 1) * 100 : ytd,
+    live: prev != null,
+  };
+}
+
+export type BlockTone ="good" | "bad" | "mixed" | "info";
 
 export function blockTone(b: DruckBlock): BlockTone {
   if (!b.n) return "info";
