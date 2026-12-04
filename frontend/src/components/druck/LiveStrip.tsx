@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Info } from "lucide-react";
-import { type LivePayload, type LiveSpec, liveChg, liveVal } from "@/lib/druck";
+import { type LivePayload, type LiveSpec, liveChg, liveVal, nf } from "@/lib/druck";
 import { MiniSpark } from "./MiniSpark";
 
 const hhmm = (s: number) =>
@@ -12,18 +12,26 @@ const UP = "#10b981"; // emerald-500
 const DOWN = "#f43f5e"; // rose-500
 const FLAT = "#94a3b8"; // slate-400
 
-const ROW = "grid grid-cols-[minmax(0,1fr)_64px_auto_68px] items-center gap-3 px-3 py-1.5";
+const ROW = "grid grid-cols-[minmax(0,1fr)_56px_76px_64px_54px_54px] items-center gap-2 px-3 py-1.5";
+
+/** Same rule as the 1D pill: green up, red down. */
+const tone = (c: number | null) => {
+  if (c == null || Math.abs(c) < 1e-4) return "text-slate-500 dark:text-slate-400";
+  return c > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400";
+};
 
 interface Props {
   live: LivePayload | null;
   error: string | null;
+  /** Bond ETF duration (years) by ticker, from the daily file. */
+  dur?: Record<string, number>;
 }
 
 /**
  * Intraday quote board. Colour follows the day's price move (green up, red down),
  * on the change pill and the intraday line; the grey hairline is the previous close.
  */
-export const LiveStrip: React.FC<Props> = ({ live, error }) => {
+export const LiveStrip: React.FC<Props> = ({ live, error, dur }) => {
   const groups: Array<{ name: string; items: LiveSpec[] }> = [];
   live?.spec.forEach((s) => {
     let g = groups.find((x) => x.name === s.grp);
@@ -45,7 +53,7 @@ export const LiveStrip: React.FC<Props> = ({ live, error }) => {
         </h2>
         <span
           className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400"
-          title="Yahoo Finance, atualiza a cada 60 s. Alguns ativos têm até 15 min de atraso. Variação contra o fechamento anterior (linha cinza no gráfico)."
+          title="Yahoo Finance, atualiza a cada 60 s. Alguns ativos têm até 15 min de atraso. 1D contra o fechamento anterior (linha cinza no gráfico); 1M contra o fechamento de um mês atrás; YTD contra o último fechamento do ano passado, com dividendos. Juros em bp."
         >
           {error
             ? `Indisponível agora (${error})`
@@ -65,12 +73,17 @@ export const LiveStrip: React.FC<Props> = ({ live, error }) => {
       )}
 
       {live && (
-        <div className="p-4 columns-1 md:columns-2 xl:columns-3 gap-4">
+        <div className="p-4 columns-1 lg:columns-2 gap-4">
           {groups.map((g) => (
             <div key={g.name}
               className="break-inside-avoid mb-4 rounded-lg ring-1 ring-slate-200 dark:ring-slate-800 overflow-hidden">
-              <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800">
-                {g.name}
+              <div className={`${ROW} !py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800`}>
+                <span className="truncate">{g.name}</span>
+                <span />
+                <span />
+                <span className="text-center">1D</span>
+                <span className="text-right">1M</span>
+                <span className="text-right">YTD</span>
               </div>
               <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
                 {g.items.map((s) => {
@@ -82,10 +95,15 @@ export const LiveStrip: React.FC<Props> = ({ live, error }) => {
                         <span />
                         <span className="text-[12.5px] text-slate-400">—</span>
                         <span className="text-[11px] text-slate-400 text-right">sem dados</span>
+                        <span />
+                        <span />
                       </div>
                     );
                   }
                   const ch = liveChg(s, q);
+                  const m1 = liveChg(s, q, q.m1, 1);
+                  const ytd = liveChg(s, q, q.y0, 1);
+                  const d = dur?.[s.id];
                   const dir = ch.c == null || Math.abs(ch.c) < 1e-4 ? 0 : Math.sign(ch.c);
                   const color = dir > 0 ? UP : dir < 0 ? DOWN : FLAT;
                   const closed = now - q.time > 3 * 3600;
@@ -94,9 +112,15 @@ export const LiveStrip: React.FC<Props> = ({ live, error }) => {
                       title={q.time ? `Último negócio às ${hhmm(q.time)}` : undefined}>
                       <span className="min-w-0">
                         <span className="block truncate text-[12.5px] text-slate-700 dark:text-slate-300">{s.name}</span>
-                        {closed && <span className="block text-[10px] text-slate-400">fechado · {hhmm(q.time)}</span>}
+                        {(closed || d != null) && (
+                          <span className="block text-[10px] text-slate-400">
+                            {d != null && `duration ${nf(d, 1)} anos`}
+                            {d != null && closed && " · "}
+                            {closed && `fechado · ${hhmm(q.time)}`}
+                          </span>
+                        )}
                       </span>
-                      <MiniSpark points={q.intraday} width={64} height={24} refValue={q.prev} color={color} endDot={false} area />
+                      <MiniSpark points={q.intraday} width={56} height={24} refValue={q.prev} color={color} endDot={false} area />
                       <span className="text-[13px] font-semibold tabular-nums text-right text-slate-900 dark:text-white">
                         {liveVal(s, q.last)}
                       </span>
@@ -111,6 +135,8 @@ export const LiveStrip: React.FC<Props> = ({ live, error }) => {
                       >
                         {ch.txt}
                       </span>
+                      <span className={`text-[11.5px] tabular-nums text-right ${tone(m1.c)}`}>{m1.txt}</span>
+                      <span className={`text-[11.5px] tabular-nums text-right ${tone(ytd.c)}`}>{ytd.txt}</span>
                     </div>
                   );
                 })}

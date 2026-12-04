@@ -73,6 +73,9 @@ export interface LiveQuote {
   prev: number | null;
   time: number;
   intraday: [number, number][];
+  /** Close about a month ago / last close of last year (strip tickers only). */
+  m1?: number | null;
+  y0?: number | null;
 }
 
 export interface LivePayload {
@@ -151,12 +154,14 @@ export function liveVal(s: LiveSpec, v: number | null | undefined): string {
   return s.pre + nf(v, s.dec);
 }
 
-export function liveChg(s: LiveSpec, q: LiveQuote): { txt: string; c: number | null } {
-  if (q.prev == null) return { txt: "—", c: null };
+/** Change of a live quote against a base close: bp for yields/spreads, % otherwise. */
+export function liveChg(s: LiveSpec, q: LiveQuote, base: number | null | undefined = q.prev,
+  dec = 2): { txt: string; c: number | null } {
+  if (base == null || (s.unit === "px" && !base)) return { txt: "—", c: null };
   const bp = s.unit === "yield" || s.unit === "spread";
-  const c = bp ? (q.last - q.prev) * 100 : (q.last / q.prev - 1) * 100;
+  const c = bp ? (q.last - base) * 100 : (q.last / base - 1) * 100;
   const a = Math.abs(c);
-  return { txt: (a < 1e-4 ? "" : sign(c)) + (bp ? nf(a, 1) + " bp" : nf(a, 2) + "%"), c };
+  return { txt: (a < 1e-4 ? "" : sign(c)) + (bp ? nf(a, a >= 10 ? 0 : 1) + " bp" : nf(a, dec) + "%"), c };
 }
 
 /** Price of a table row from live quotes, if it is a market row. */
