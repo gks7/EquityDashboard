@@ -423,7 +423,7 @@ def engine_returns(nav0, cota0, pnl_by_day, other_by_day, subs_by_deal, start, e
     rows = []
     for d in days:
         g = float(pnl_by_day.get(d, 0.0)) + float(other_by_day.get(d, 0.0))
-        mg = nav * MGMT_FEE * (d - prev).days / 365.0
+        mg = nav * MGMT_FEE * (d - prev).days / 360.0     # administrator: 1% a.a. Act/360 on base NAV
         pre = nav + g - mg + prov
         c_pre = cota * pre / nav
         prov_new = (c_pre - hwm) / c_pre * pre * PERF_FEE if c_pre > hwm else 0.0
