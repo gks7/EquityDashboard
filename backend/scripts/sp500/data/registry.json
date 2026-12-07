@@ -2000,7 +2000,7 @@
  },
  "0000842023": {
   "added": "2021-08-30",
-  "current": true,
+  "current": false,
   "name": "Bio-Techne",
   "sector": "Health Care",
   "sic": "2836",
@@ -2132,7 +2132,7 @@
  },
  "0000874761": {
   "added": "1998-10-02",
-  "current": true,
+  "current": false,
   "name": "AES Corporation",
   "sector": "Utilities",
   "sic": "4991",
@@ -4755,6 +4755,14 @@
   "sic": "7389",
   "ticker": "DASH"
  },
+ "0001805284": {
+  "added": "2026-12-04",
+  "current": true,
+  "name": "Rocket Companies",
+  "sector": "Financials",
+  "sic": "6162",
+  "ticker": "RKT"
+ },
  "0001811074": {
   "added": "2024-11-26",
   "current": true,
@@ -4823,6 +4831,14 @@
   "sector": "Consumer Staples",
   "sic": "2844",
   "ticker": "KVUE"
+ },
+ "0001957132": {
+  "added": "2026-12-02",
+  "current": true,
+  "name": "SharkNinja",
+  "sector": "Consumer Discretionary",
+  "sic": "3630",
+  "ticker": "SN"
  },
  "0001964738": {
   "added": "2024-04-01",
