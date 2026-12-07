@@ -62,7 +62,11 @@ const Row: React.FC<{ s: LiveSpec; q: LiveQuote | undefined; now: number; dur?: 
           </span>
         )}
       </span>
-      <MiniSpark points={q.intraday} width={56} height={24} refValue={q.prev} color={color} endDot={false} area />
+      {/* Always occupy the cell: MiniSpark renders nothing without intraday points,
+          which would shift every later column one slot left. */}
+      <span className="block w-[56px] h-[24px]">
+        <MiniSpark points={q.intraday} width={56} height={24} refValue={q.prev} color={color} endDot={false} area />
+      </span>
       <span className="text-[13px] font-semibold tabular-nums text-right text-slate-900 dark:text-white">
         {liveVal(s, q.last)}
       </span>
