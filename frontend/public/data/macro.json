@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-06T23:31:15Z",
+  "generated_at": "2026-12-08T05:44:36Z",
   "rolling_window_years": 10,
   "recession_months": [],
   "bond_chart": {
@@ -881,7 +881,7 @@
         },
         {
           "month": "2026-12",
-          "value": 4.86
+          "value": 4.79
         }
       ]
     },
@@ -1175,7 +1175,7 @@
         },
         {
           "month": "2026-12",
-          "value": 5.08
+          "value": 5.01
         }
       ]
     },
@@ -1469,7 +1469,7 @@
         },
         {
           "month": "2026-12",
-          "value": 2.95
+          "value": 2.9
         }
       ]
     },
@@ -1763,7 +1763,7 @@
         },
         {
           "month": "2026-12",
-          "value": 2.11
+          "value": 2.12
         }
       ]
     },
@@ -1917,7 +1917,7 @@
         },
         {
           "month": "2026-12",
-          "value": 0.93
+          "value": 0.94
         }
       ]
     }
@@ -5261,7 +5261,7 @@
           "transform_label": "%",
           "bad_when_high": true,
           "frequency": "D",
-          "latest_value": 2.1,
+          "latest_value": 2.13,
           "latest_month": "2026-12",
           "sparkline": [
             {
@@ -5358,7 +5358,7 @@
             },
             {
               "date": "2026-12",
-              "value": 2.1
+              "value": 2.13
             }
           ],
           "cells": [
@@ -5790,9 +5790,9 @@
             },
             {
               "month": "2026-12",
-              "value": 2.1,
-              "z": -0.092,
-              "color": "#f1d47e"
+              "value": 2.13,
+              "z": 0.036,
+              "color": "#fed675"
             }
           ]
         }
@@ -12865,7 +12865,7 @@
           "transform_label": "%",
           "bad_when_high": true,
           "frequency": "D",
-          "latest_value": 3.48,
+          "latest_value": 3.55,
           "latest_month": "2026-12",
           "sparkline": [
             {
@@ -12962,7 +12962,7 @@
             },
             {
               "date": "2026-12",
-              "value": 3.48
+              "value": 3.55
             }
           ],
           "cells": [
@@ -13394,9 +13394,9 @@
             },
             {
               "month": "2026-12",
-              "value": 3.48,
-              "z": 1.281,
-              "color": "#f2844e"
+              "value": 3.55,
+              "z": 1.49,
+              "color": "#ea653f"
             }
           ]
         },
