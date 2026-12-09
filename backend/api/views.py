@@ -1740,6 +1740,11 @@ class PerformanceUploadView(APIView):
             try:
                 data = fobj.read()
                 import io as _io
+                from finance.perf.custody import looks_like_custody_csv
+                if looks_like_custody_csv(data):
+                    out = service.import_custody(data)
+                    results.append({'file': name, 'kind': 'Transações da custódia', 'ok': True, **out})
+                    continue
                 try:
                     sheets = openpyxl.load_workbook(_io.BytesIO(data), read_only=True).sheetnames
                 except Exception:

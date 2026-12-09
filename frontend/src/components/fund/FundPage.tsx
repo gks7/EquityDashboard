@@ -112,7 +112,9 @@ export default function FundPage() {
       const j = await r.json();
       setUploadMsg((j.results || []).map((x: Record<string, unknown>) => ({
         file: String(x.file), ok: Boolean(x.ok),
-        text: x.ok ? (x.kind === "Extrato bancário"
+        text: x.ok ? (x.kind === "Transações da custódia"
+          ? `Custódia: ${x.rows} linhas (${x.created} novas), ${(x.period as string[] | undefined)?.map(dBR).join(" a ") || ""}.${(x.unmapped as unknown[])?.length ? ` ${(x.unmapped as unknown[]).length} sem ativo cadastrado.` : ""}`
+          : x.kind === "Extrato bancário"
           ? `Extrato: ${x.rows} linhas (${x.created} novas). ${x.balance_diff === 0 ? "Saldo final confere." : x.balance_diff != null ? `Diferença de saldo ${x.balance_diff}.` : ""}${(x.unmapped as unknown[])?.length ? ` ${(x.unmapped as unknown[]).length} sem ativo cadastrado.` : ""}`
           : `Relatório do administrador de ${dBR(String(x.date))}: cota ${Number(x.lead_cota).toFixed(6)}.`) : String(x.error),
       })));
@@ -142,8 +144,8 @@ export default function FundPage() {
         </div>
         <div className="flex flex-col sm:items-end gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <input ref={fileRef} type="file" accept=".xlsx" multiple className="hidden" id="perf-upload" onChange={e => upload(e.target.files)} />
-            <button className={btn} onClick={() => fileRef.current?.click()} disabled={!!busy}><Upload className="w-3.5 h-3.5" />Enviar relatório adm / extrato</button>
+            <input ref={fileRef} type="file" accept=".xlsx,.csv" multiple className="hidden" id="perf-upload" onChange={e => upload(e.target.files)} />
+            <button className={btn} onClick={() => fileRef.current?.click()} disabled={!!busy}><Upload className="w-3.5 h-3.5" />Enviar relatório adm / extrato / custódia</button>
             <button className={btn} onClick={() => load(true)} disabled={!!busy}><RefreshCcw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />Recalcular</button>
             <button className={btn} onClick={exportXlsx} disabled={!!busy || !data}><Download className="w-3.5 h-3.5" />Excel</button>
           </div>
@@ -645,7 +647,8 @@ function HowTo({ data }: { data: Payload }) {
         <li><b>Quantidades</b>: compras e vendas são lidas pela mudança de quantidade no Portfolio, ao preço de fechamento do dia. Atualize a quantidade na planilha no dia da operação.</li>
         <li><b>Todo mês</b>, quando chegar o NAV Calculation do administrador: envie o arquivo (sem senha). A cota do mês passa a ser a oficial e a página confere a quantidade de cada ativo.</li>
         <li><b>Captações</b>: lance em IGF TR → Captações e Resgates (manual) até chegar o relatório do administrador.</li>
-        <li><b>Extrato</b> (opcional): se enviar, ele manda nas datas que cobre e traz dividendos e preços reais de execução. Sem extrato, os cupons dos bonds entram pelo calendário e os dividendos das ações só aparecem na cota oficial.</li>
+        <li><b>Todo mês, transações da custódia</b>: exporte do e-banking a lista de transações (Transaction list, .csv, desde o começo do ano) e envie aqui. Ela troca as operações deduzidas pelo Portfolio pelo preço e data reais de execução e traz dividendos e cupons. Pode reenviar o arquivo acumulado: o que já está no extrato bancário não entra duas vezes. Enquanto houver &quot;Operações deduzidas pelos snapshots&quot; na Conciliação, o P&amp;L por ativo é aproximado.</li>
+        <li><b>Extrato bancário</b> (opcional): se enviar, ele manda nas datas que cobre e traz também taxas, despesas e captações. Sem extrato nem custódia, os cupons dos bonds entram pelo calendário e os dividendos das ações só aparecem na cota oficial.</li>
         <li>Se aparecer &quot;sem ativo cadastrado&quot;: cadastre o ativo em Django admin → Asset aliases (id, ISIN, tickers) e recalcule.</li>
       </ol>
       <p className="text-[11px] text-slate-500 mt-3">Base: histórico de posições até {dBR(data.method.cutover)}; depois extrato + preços. Relatórios do administrador carregados: {data.method.admin_reports.map(dBR).join(", ") || "nenhum"}. Marca d&apos;água atual: {data.hwm.toFixed(6)}.</p>

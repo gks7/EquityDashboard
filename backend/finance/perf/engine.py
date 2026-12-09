@@ -19,6 +19,7 @@ cached in PerformanceRun; frames feed the Excel export.
 """
 import datetime as dt
 import math
+import os
 import re
 
 import numpy as np
@@ -26,6 +27,7 @@ import pandas as pd
 
 from .statement import AliasMatcher, dealing_date
 from .admin_report import lead_month_ends
+from .custody import CUSTODY_SUFFIX
 
 FUND_POSITION_NAME = 'TOTAL RETURN'       # bloomberg.PositionSnapshot.fund icontains
 NAV_FUND_NAME = 'IGFWM TOTAL RETURN'
@@ -143,14 +145,22 @@ def load_inputs(today=None):
 
     ps = pd.DataFrame(list(PositionSnapshot.objects.filter(fund__icontains=FUND_POSITION_NAME, date__lte=cutover).values(
         'date', 'asset_group', 'asset_ticker', 'units_close', 'amount_open', 'amount_close', 'amount_transaction',
-        'pnl_dividend', 'pnl_total', 'price_close', 'avg_cost')))
+        'pnl_dividend', 'pnl_total', 'price_close', 'avg_cost', 'currency')))
+    fx_info = []
     if not ps.empty:
         ps['asset_id'] = [matcher.from_ticker(t) or t for t in ps.asset_ticker]
+        ps = ps_to_usd(ps, fx_info)
 
     tx = pd.DataFrame(list(BankTransaction.objects.values()))
+    custody = dict(used=0, stale=[], no_cash=[], cash_end=None)
     if not tx.empty:
         tx['type'] = np.where(tx.type_override.astype(str) != '', tx.type_override, tx.type)
-        tx['source'] = 'Extrato'
+        is_cust = tx.account.astype(str).str.endswith(CUSTODY_SUFFIX)
+        cash, cust = tx[~is_cust].copy(), tx[is_cust].copy()
+        cash['source'] = 'Extrato'
+        used, custody = custody_fill(cash, cust)
+        used['source'] = 'Custódia'
+        tx = pd.concat([d for d in (cash, used) if not d.empty], ignore_index=True) if (len(cash) or len(used)) else cash
     man = pd.DataFrame(list(ManualLedgerEntry.objects.values()))
     if not man.empty:
         man = man.assign(is_reversal=False, source='Ajuste manual', counterparty='', desc1=man.note, desc2='', txn_no='',
@@ -187,7 +197,95 @@ def load_inputs(today=None):
     manual_flows = {r.date: (r.subscription or 0.0) - (r.redemption or 0.0) for r in ManualFundFlow.objects.all()}
 
     return dict(cfg=cfg, aliases=aliases, matcher=matcher, cutover=cutover, ps=ps, led=led, items=items, off=off,
-                reps=reps, idx=idx, manual_flows=manual_flows, today=today or dt.date.today())
+                reps=reps, idx=idx, manual_flows=manual_flows, today=today or dt.date.today(),
+                fx_info=fx_info, custody=custody)
+
+
+# ───────────────────────────────────────────────────────────── old base in local currency
+def load_fx(ccy):
+    """USD per unit of `ccy`, daily (ECB reference rates, static file). Only the frozen pre-cutover base
+    needs it, so a file in the repo is enough; None when there is no file for the currency."""
+    path = os.path.join(os.path.dirname(__file__), f'fx_{ccy.lower()}usd.csv')
+    if not os.path.exists(path):
+        return None
+    s = pd.read_csv(path, parse_dates=['date']).set_index('date').iloc[:, 0].astype(float)
+    return s[~s.index.duplicated()].sort_index()
+
+
+def ps_to_usd(ps, info):
+    """The old CS/Bloomberg base keeps prices and amounts of a non-USD listing (e.g. a Toronto listing in CAD) in its
+    own currency. Convert them to USD with that day's rate; the opening amount uses the previous row's
+    rate, so the P&L picks up the currency move: pnl_usd = pnl_local·fx_t + open_local·(fx_t − fx_prev)."""
+    if ps.empty or 'currency' not in ps.columns:
+        return ps
+    ps = ps.copy()
+    ps['currency'] = ps.currency.fillna('USD').replace('', 'USD').str.upper()
+    sel = (ps.currency != 'USD') & (ps.asset_group != 'Cash')
+    for ccy in sorted(ps.loc[sel, 'currency'].unique()):
+        fx = load_fx(ccy)
+        rows = ps[sel & (ps.currency == ccy)].sort_values(['asset_ticker', 'date'])
+        tickers = sorted(rows.asset_ticker.unique())
+        if fx is None:
+            info.append(('warn', ccy, tickers))
+            continue
+        d = pd.to_datetime(rows.date)
+        f_t = pd.Series(fx.reindex(fx.index.union(d)).ffill().bfill().reindex(d).values, index=rows.index)
+        f_p = f_t.groupby(rows.asset_ticker).shift(1).fillna(f_t)
+        num = lambda c: pd.to_numeric(rows[c], errors='coerce')
+        open_l = num('amount_open').fillna(0.0)
+        ps.loc[rows.index, 'pnl_total'] = num('pnl_total') * f_t + open_l * (f_t - f_p)
+        ps.loc[rows.index, 'amount_open'] = num('amount_open') * f_p
+        for c in ('amount_close', 'amount_transaction', 'pnl_dividend', 'price_close', 'avg_cost'):
+            ps.loc[rows.index, c] = num(c) * f_t
+        ps.loc[rows.index, 'currency'] = 'USD'
+        info.append(('ok', ccy, tickers))
+    return ps
+
+
+# ───────────────────────────────────────────────────────────── custody transaction list
+def custody_fill(cash, cust):
+    """Pick the custody rows the cash statement does not already hold.
+
+    A custody row is the same event as a cash-statement row when asset and kind agree and: for a trade,
+    the signed units are equal and the dates within 3 days; for income, the dates within 7 days and the
+    amounts close (the cash statement is net of withholding). Unmatched rows booked after the cash
+    statement's last booking date fill the gap (source 'Custódia'); unmatched rows inside its period are
+    not used (that would double count) and are reported. Returns (rows to use, summary)."""
+    out = dict(used=0, stale=[], no_cash=[], cash_end=None)
+    if cust.empty:
+        return cust, out
+    bd = lambda df: pd.to_datetime(df.booking_date.where(df.booking_date.notna(), df.trade_date)).dt.date
+    cash_end = bd(cash).max() if len(cash) else None
+    out['cash_end'] = cash_end
+    grp = {'BUY': 'T', 'SELL': 'T', 'REDEMPTION': 'T', 'DIVIDEND': 'I', 'COUPON': 'I', 'AMORTIZATION': 'I'}
+    cand = cash[cash.type.isin(list(grp))].copy()
+    cand['g'] = cand.type.map(grp)
+    cand['td'] = pd.to_datetime(cand.trade_date).dt.date
+    taken = set()
+    keep = []
+    cust = cust.copy()
+    cust['bk'] = bd(cust)
+    for i, r in cust.iterrows():
+        td = pd.Timestamp(r.trade_date).date()
+        if r.type not in grp:
+            if r.type == 'OTHER' and (cash_end is None or r.bk > cash_end):
+                out['no_cash'].append(dict(date=str(td), desc=str(r.desc1)[:90], units=float(r.units or 0)))
+            continue
+        c = cand[(cand.asset_id == r.asset_id) & (cand.g == grp[r.type]) & (~cand.index.isin(taken))]
+        if grp[r.type] == 'T':
+            c = c[((c.td - td).map(lambda x: abs(x.days)) <= 3) & ((c.units - r.units).abs() < 0.5)]
+        else:
+            ratio = c.amount / r.amount if r.amount else pd.Series(np.nan, index=c.index)
+            c = c[((c.td - td).map(lambda x: abs(x.days)) <= 7) & ratio.between(0.6, 1.6)]
+        if len(c):
+            taken.add(c.index[0])
+        elif cash_end is None or r.bk > cash_end:
+            keep.append(i)
+        else:
+            out['stale'].append(dict(date=str(td), type=r.type, asset=r.asset_id, units=float(r.units or 0), amount=float(r.amount)))
+    used = cust.loc[keep].drop(columns=['bk'])
+    out['used'] = len(used)
+    return used, out
 
 
 # ───────────────────────────────────────────────────────────── prices
@@ -332,10 +430,13 @@ def period_b(I, uv_site, units_site=None):
     post = post[post.trade_date <= today]
     trades = post[post.type.isin(TRADE_TYPES + ('REDEMPTION',)) & (post.asset_id != '')]
     income = post[post.type.isin(INCOME_TYPES) & (post.asset_id != '')]
-    # Bank statement coverage: after its last date, positions come from the Portfolio uploads
-    stmt = led[led.source == 'Extrato'] if 'source' in led.columns else led.iloc[0:0]
+    # Statement coverage (cash statement + custody transaction list): after its last date, positions come
+    # from the Portfolio uploads
+    stmt = led[led.source.isin(['Extrato', 'Custódia'])] if 'source' in led.columns else led.iloc[0:0]
     ledger_end = max(pd.to_datetime(stmt.trade_date).dt.date.max(), cutover) if len(stmt) else cutover
+    cash_stmt = led[led.source == 'Extrato'] if 'source' in led.columns else led.iloc[0:0]
     I['ledger_end'] = ledger_end
+    I['cash_end'] = max(pd.to_datetime(cash_stmt.trade_date).dt.date.max(), cutover) if len(cash_stmt) else cutover
     use_snap = units_site is not None and not units_site.empty and ledger_end < today
     if use_snap:
         snap_assets = set(units_site.columns[(units_site[units_site.index > ledger_end].abs() > 0).any()]) if (units_site.index > ledger_end).any() else set()
@@ -399,10 +500,22 @@ def period_b(I, uv_site, units_site=None):
     ex['px'] = (-ex.amount / ex.units).abs()
     ex_px = ex.groupby(['trade_date', 'asset_id']).px.mean().unstack()
     uv = uv_site.reindex(columns=assets) if not uv_site.empty else pd.DataFrame(columns=assets)
+    jumps = []
     if not ps.empty:
         old = ps[ps.date == cutover].assign(uv=lambda d: d.amount_close / d.units_close.replace(0, np.nan)).groupby('asset_id').uv.last()
+        # the two bases should agree on the price at the cutover; a big gap (wrong currency, clean vs
+        # dirty price, a bad mark) moves value between the bases without passing through any P&L
+        later = uv[uv.index > cutover].dropna(how='all')
+        if len(later):
+            nxt = later.iloc[0]
+            for a, p0 in old.dropna().items():
+                p1 = nxt.get(a)
+                if p0 and p1 and np.isfinite(p1) and abs(p1 / p0 - 1) > 0.05:
+                    jumps.append(dict(asset=a, old=float(p0), new=float(p1), chg=float(p1 / p0 - 1),
+                                      value=float((p1 - p0) * float(h0.get(a, 0.0)))))
         if cutover not in uv.index or uv.loc[cutover].isna().all():
             uv.loc[cutover] = old.reindex(assets)
+    I['cutover_jumps'] = jumps
     uv = uv.combine_first(ex_px.reindex(columns=assets)) if not ex_px.empty else uv
     uv = uv.reindex(sorted(set(uv.index) | set(days))).ffill().bfill().reindex(days)
     mv = (q * uv).fillna(0.0)
@@ -415,6 +528,10 @@ def period_b(I, uv_site, units_site=None):
         after = [d for d in days if d > ledger_end]
         dq = q.diff().loc[after]
         net_inv.loc[after] = (dq * uv.loc[after]).fillna(0.0).values
+        st = dq.stack()
+        I['inferred_trades'] = [(d, a, float(u), float(uv.loc[d, a]) if pd.notna(uv.loc[d, a]) else None)
+                                for (d, a), u in st[st.abs() > 1e-6].items()
+                                if not any(r[0] == d and r[1] == a for r in redemptions_est)]
         # coupons are not in any upload: credit the scheduled coupon (the dirty price drops on the ex-date)
         info = {a['asset_id']: a for a in I['aliases']}
         for a in assets:
@@ -916,7 +1033,7 @@ def reconcile(I, pab, f, anchors, adj, kinds, warnings, hwm):
         # bank cash (statement balance by booking date) vs the administrator's first bank account
         banks = [h for h in rep['holdings'] if h['section'] == 'BANK ACCOUNTS']
         tx = led[led.source == 'Extrato'] if 'source' in led else led
-        if banks and not tx.empty and I.get('ledger_end', I['cutover']) >= rep['date']:
+        if banks and not tx.empty and I.get('cash_end', I['cutover']) >= rep['date']:
             acct_digits = ''.join(ch for ch in str(banks[0]['name']) if ch.isdigit())[:9]
             bal = tx[pd.to_datetime(tx.booking_date).dt.date <= rep['date']].amount.sum()
             adm_bal = banks[0]['value']
@@ -983,9 +1100,40 @@ def reconcile(I, pab, f, anchors, adj, kinds, warnings, hwm):
         add('warn', 'Custo do administrador descartado', w)
     for w in I.get('bench_info') or []:
         add('info', 'Benchmark re-datado', w)
+    # 7. data that would silently distort the per-asset P&L
+    cu = I.get('custody') or {}
+    if cu.get('used'):
+        add('ok', 'Transações da custódia', f"{cu['used']} lançamento(s) da lista de transações da custódia usados depois do extrato bancário "
+            f"(último lançamento do extrato em {cu['cash_end']:%d/%m/%Y}), com data e preço de execução.")
+    if cu.get('stale'):
+        add('warn', 'Custódia sem par no extrato bancário',
+            f"{len(cu['stale'])} lançamento(s) da custódia dentro do período do extrato bancário não têm lançamento igual nele "
+            "(ativo, quantidade e data). Não foram usados para não contar duas vezes; confira se falta algo no extrato.", cu['stale'][:20])
+    if cu.get('no_cash'):
+        add('info', 'Movimentos de títulos sem caixa na custódia',
+            f"{len(cu['no_cash'])} transferência(s)/remanejamento(s) de títulos sem caixa depois do extrato bancário. "
+            "Pares de entrada e saída se anulam; um movimento sozinho muda a posição e precisa de ajuste manual.", cu['no_cash'][:20])
+    inf = I.get('inferred_trades') or []
+    if inf:
+        add('warn', 'Operações deduzidas pelos snapshots',
+            f"{len(inf)} compra(s)/venda(s) depois de {I.get('ledger_end', I['cutover']):%d/%m/%Y} sem extrato: lidas pela mudança de quantidade no "
+            "Portfolio e registradas ao fechamento do dia em que a quantidade mudou (vendas totais, ao último fechamento). "
+            "Data e preço podem estar errados — suba a lista de transações da custódia (.csv) ou o extrato.",
+            [dict(date=str(d), asset=a, units=u, price=p) for d, a, u, p in inf[-20:]])
+    for st_, ccy, tickers in I.get('fx_info') or []:
+        if st_ == 'ok':
+            add('info', 'Base antiga em moeda local', f"{', '.join(tickers)}: preços em {ccy} na base CS/Bloomberg convertidos para USD pelo câmbio do dia (BCE).")
+        else:
+            add('error', 'Base antiga em moeda sem câmbio', f"{', '.join(tickers)} em {ccy} na base CS/Bloomberg e sem arquivo de câmbio "
+                f"(finance/perf/fx_{ccy.lower()}usd.csv): P&L desse ativo está na moeda local, não em USD.")
+    jumps = I.get('cutover_jumps') or []
+    if jumps:
+        add('warn', 'Preço diferente entre as bases na troca',
+            f"{len(jumps)} ativo(s) com preço mais de 5% diferente entre a base antiga ({I['cutover']:%d/%m/%Y}) e o primeiro preço do Portfolio. "
+            f"A diferença (US$ {sum(j['value'] for j in jumps):,.0f}) não passa pelo P&L de nenhum ativo.", jumps)
     le = I.get('ledger_end', I['cutover'])
     if le < I['today']:
-        add('info', 'Fonte das posições', f"extrato até {le:%d/%m/%Y}; depois, quantidades e preços do Portfolio (uploads Bloomberg). "
+        add('info', 'Fonte das posições', f"extrato/custódia até {le:%d/%m/%Y}; depois, quantidades e preços do Portfolio (uploads Bloomberg). "
             "Compras e vendas são lidas pela mudança de quantidade, ao preço de fechamento do dia.")
         ce = I.get('coupons_est') or []
         if ce:

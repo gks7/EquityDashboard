@@ -37,6 +37,31 @@ def import_statement(fileobj):
                 period=[str(meta.get('from')), str(meta.get('until'))], balance_diff=check, unmapped=unmapped)
 
 
+def import_custody(data: bytes):
+    """Custodian securities transaction list (.csv). Rows are stored next to the cash statement's;
+    the engine decides which of them to use (only what the cash statement does not cover)."""
+    from finance.models import AssetAlias, BankTransaction
+    from .custody import parse_csv
+    from .statement import AliasMatcher
+    meta, rows = parse_csv(data, AliasMatcher(list(AssetAlias.objects.values())))
+    created = updated = 0
+    with transaction.atomic():
+        for r in rows:
+            key = dict(account=r['account'], txn_no=r['txn_no'], amount=r['amount'], trade_date=r['trade_date'])
+            obj = BankTransaction.objects.filter(**key).first()
+            if obj:
+                for k, v in r.items():
+                    setattr(obj, k, v)
+                obj.save()
+                updated += 1
+            else:
+                BankTransaction.objects.create(**r)
+                created += 1
+    unmapped = sorted({r['desc1'][:90] for r in rows if r['type'] not in ('OTHER', 'TRANSFER') and not r['asset_id']})
+    return dict(rows=len(rows), created=created, updated=updated, account=meta.get('account'),
+                period=[str(meta.get('from')), str(meta.get('until'))], unmapped=unmapped)
+
+
 def import_admin_report(fileobj, file_name=''):
     from finance.models import AdminNAVReport
     from .admin_report import parse_workbook
