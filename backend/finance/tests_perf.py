@@ -283,7 +283,7 @@ class AutoRegisterPortfolioAssetsTests(TestCase):
 
 # ───────────────────────────── custody transaction list, old-base currency
 from finance.perf.custody import parse_csv as parse_custody, looks_like_custody_csv, CUSTODY_SUFFIX
-from finance.perf.engine import custody_fill, ps_to_usd, to_grid
+from finance.perf.engine import custody_fill, ps_to_usd, to_grid, period_b
 
 CUSTODY_HDR = ('Valuation date;Banking relationship;Portfolio;Product;Trade date;Trade time;Booking;Value date;Description 1;'
                'Description 2;Description 3;Valor;ISIN;Ccy.;Number/Amt.;Ccy.;Trans. price;Exchange rate;Valuation currency;'
@@ -429,3 +429,37 @@ class DayGridTests(TestCase):
         out = to_grid(rows, days)
         self.assertEqual(list(out.trade_date), [dt.date(2026, 4, 20), dt.date(2026, 4, 17)])
         self.assertAlmostEqual(out.amount.sum(), 150.0)
+
+
+class AmortizingBondTests(TestCase):
+    """Fictitious amortizing bond: the bases count 120k of face, the administrator values 100k."""
+
+    def setup(self, reps):
+        D = dt.date
+        cut = D(2026, 3, 2)
+        ps = pd.DataFrame([dict(date=cut, asset_group='Bond', asset_id='XYZ 1 01/01/30', units_close=120000.0, avg_cost=0.9,
+                                amount_close=108000.0)])
+        led = pd.DataFrame([
+            dict(trade_date=D(2026, 4, 6), type='AMORTIZATION', asset_id='XYZ 1 01/01/30', units=0.0, amount=20000.0, source='Extrato', is_reversal=False),
+            dict(trade_date=D(2026, 4, 9), type='SELL', asset_id='XYZ 1 01/01/30', units=-150000.0, amount=72000.0, source='Extrato', is_reversal=False),
+        ])
+        days = pd.bdate_range(cut, D(2026, 4, 10))
+        uv = pd.DataFrame({'XYZ 1 01/01/30': 0.9}, index=days.date)
+        matcher = AliasMatcher([dict(asset_id='XYZ 1 01/01/30', isin='XS0000000001')])
+        I = dict(ps=ps, led=led, cutover=cut, today=D(2026, 4, 10), aliases=[], matcher=matcher, reps=reps)
+        long, _, _ = period_b(I, uv)
+        return I, long.set_index('date')
+
+    def test_amortization_reduces_face_and_admin_value_rescales_count(self):
+        rep = dict(date=dt.date(2026, 3, 31), holdings=[dict(section='BONDS', isin='XS0000000001', qty=150000.0, value=90000.0)])
+        I, g = self.setup([rep])
+        self.assertAlmostEqual(g.loc[dt.date(2026, 3, 31), 'units'], 100000.0)           # 120 scaled to the admin value
+        self.assertAlmostEqual(g.loc[dt.date(2026, 4, 6), 'units'], 80000.0)             # amortized 20 at par
+        self.assertAlmostEqual(g.loc[dt.date(2026, 4, 6), 'pnl'], 20000.0 - 20000 * 0.9)    # cash at par vs mark
+        self.assertAlmostEqual(g.loc[dt.date(2026, 4, 9), 'pnl'], 72000.0 - 80000 * 0.9)    # sale at original face closes it
+        self.assertEqual(I['qty_rescaled'][0]['asset'], 'XYZ 1 01/01/30')
+
+    def test_no_admin_report_keeps_count(self):
+        I, g = self.setup([])
+        self.assertAlmostEqual(g.loc[dt.date(2026, 3, 31), 'units'], 120000.0)
+        self.assertAlmostEqual(g.loc[dt.date(2026, 4, 6), 'units'], 100000.0)
