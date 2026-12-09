@@ -458,6 +458,36 @@ def maturity_of(asset_id, sub_class):
         return None
 
 
+def bond_face_scale(I, q, uv, trades, cutover):
+    """An amortizing bond can carry a count that is not its current face in both bases (the old base and the
+    Portfolio upload kept counting units after amortizations). The administrator values the current face: at
+    its first report after the cutover, a bond worth >5% (and >US$ 5k) more or less here than there, with no
+    trade in between, gets its quantity scaled to the administrator's value. Returns {asset: factor}."""
+    I['qty_rescaled'] = []
+    reps = [r for r in I.get('reps') or [] if r['date'] > cutover and r['date'] in q.index]
+    if not reps:
+        return {}
+    rep = reps[0]; rd = rep['date']
+    adm = {}
+    for h in rep.get('holdings') or []:
+        if h.get('section') != 'BONDS' or not h.get('isin'):
+            continue
+        aid = I['matcher'].from_isin(h['isin'])
+        if aid:
+            adm[aid] = adm.get(aid, 0.0) + float(h.get('value') or 0.0)
+    traded = set(trades[(trades.trade_date > cutover) & (trades.trade_date <= rd)].asset_id)
+    out = {}
+    for a, v in adm.items():
+        if a not in q.columns or a in traded or v <= 0 or pd.isna(uv.loc[rd, a]):
+            continue
+        mine = float(q.loc[rd, a] * uv.loc[rd, a])
+        if mine > 0 and abs(mine / v - 1) > 0.05 and abs(mine - v) > 5000:
+            out[a] = v / mine
+            I['qty_rescaled'].append(dict(asset=a, date=str(rd), units=float(q.loc[rd, a]), units_new=float(q.loc[rd, a] * v / mine),
+                                          mv=mine, mv_admin=v))
+    return out
+
+
 def period_b(I, uv_site, units_site=None):
     ps, led, cutover, today = I['ps'], I['led'], I['cutover'], I['today']
     days = list(pd.bdate_range(cutover, today).date)
@@ -487,53 +517,61 @@ def period_b(I, uv_site, units_site=None):
 
     # quantities, with sells/redemptions clamped at the position (a bond sold at original face after
     # amortisations, or a maturity booked for the full face, closes the position)
-    unit_flow = trades.groupby(['trade_date', 'asset_id']).units.sum()
-    q_rows, cur = [], {a: float(h0.get(a, 0.0)) for a in assets}
-    warnings = []
-    for d in days:
-        if d > cutover:
-            for a in assets:
-                u = float(unit_flow.get((d, a), 0.0))
-                if u:
-                    new = cur[a] + u
-                    if u < 0 and new < -1e-6 and cur[a] > 0:
-                        new = 0.0
-                    elif new < -1e-6:
-                        warnings.append(f'{a}: venda em {d:%d/%m/%Y} sem posição suficiente')
-                    cur[a] = new
-        q_rows.append(dict(cur))
-    q = pd.DataFrame(q_rows, index=days)[assets]
-    q[q.abs() < 1e-6] = 0.0
-    snap_days_after = []
-    if use_snap:
-        us = units_site.reindex(columns=assets).fillna(0.0)
-        snap_days_after = [d for d in us.index if ledger_end < d <= today]
-        last = q.loc[ledger_end].copy() if ledger_end in q.index else q.iloc[0].copy()
+    def build_q(scale):
+        # an amortization pays back face at par: the bond's quantity (face) drops by the cash received
+        am = income[income.type == 'AMORTIZATION'].groupby(['trade_date', 'asset_id']).amount.sum()
+        unit_flow = trades.groupby(['trade_date', 'asset_id']).units.sum().sub(am, fill_value=0.0)
+        q_rows, cur = [], {a: float(h0.get(a, 0.0)) * scale.get(a, 1.0) for a in assets}
+        warnings = []
         for d in days:
-            if d <= ledger_end:
-                continue
-            if d in us.index:
-                last = us.loc[d].copy()
-            q.loc[d] = last.values
-    redemptions_est = []
-    if use_snap:
-        # A Portfolio upload can keep listing a bond after it has been paid off (and later mark it at zero).
-        # Redeemed in the statement -> stays closed; past its maturity -> closed, redeemed at par on that date.
-        after = [d for d in days if d > ledger_end]
-        ainfo = {a['asset_id']: a for a in I['aliases']}
-        redeemed = trades[trades.type == 'REDEMPTION'].groupby('asset_id').trade_date.max()
-        prev = q.shift(1)
-        for a in assets:
-            if a in redeemed.index and redeemed[a] <= ledger_end and ledger_end in q.index and q.loc[ledger_end, a] == 0:
-                q.loc[after, a] = 0.0
-                continue
-            mat = maturity_of(a, ainfo.get(a, {}).get('sub_class', ''))
-            dm = [d for d in after if mat is not None and d >= mat]
-            if dm:
-                face = float(prev.loc[dm[0], a])
-                q.loc[dm, a] = 0.0
-                if face > 0:
-                    redemptions_est.append((dm[0], a, face))
+            if d > cutover:
+                for a in assets:
+                    u = float(unit_flow.get((d, a), 0.0))
+                    if u:
+                        new = cur[a] + u
+                        if u < 0 and new < -1e-6 and cur[a] > 0:
+                            new = 0.0
+                        elif new < -1e-6:
+                            warnings.append(f'{a}: venda em {d:%d/%m/%Y} sem posição suficiente')
+                        cur[a] = new
+            q_rows.append(dict(cur))
+        q = pd.DataFrame(q_rows, index=days)[assets]
+        q[q.abs() < 1e-6] = 0.0
+        snap_days_after = []
+        if use_snap:
+            us = units_site.reindex(columns=assets).fillna(0.0)
+            for a, k in scale.items():
+                us[a] = us[a] * k
+            snap_days_after = [d for d in us.index if ledger_end < d <= today]
+            last = q.loc[ledger_end].copy() if ledger_end in q.index else q.iloc[0].copy()
+            for d in days:
+                if d <= ledger_end:
+                    continue
+                if d in us.index:
+                    last = us.loc[d].copy()
+                q.loc[d] = last.values
+        redemptions_est = []
+        if use_snap:
+            # A Portfolio upload can keep listing a bond after it has been paid off (and later mark it at zero).
+            # Redeemed in the statement -> stays closed; past its maturity -> closed, redeemed at par on that date.
+            after = [d for d in days if d > ledger_end]
+            ainfo = {a['asset_id']: a for a in I['aliases']}
+            redeemed = trades[trades.type == 'REDEMPTION'].groupby('asset_id').trade_date.max()
+            prev = q.shift(1)
+            for a in assets:
+                if a in redeemed.index and redeemed[a] <= ledger_end and ledger_end in q.index and q.loc[ledger_end, a] == 0:
+                    q.loc[after, a] = 0.0
+                    continue
+                mat = maturity_of(a, ainfo.get(a, {}).get('sub_class', ''))
+                dm = [d for d in after if mat is not None and d >= mat]
+                if dm:
+                    face = float(prev.loc[dm[0], a])
+                    q.loc[dm, a] = 0.0
+                    if face > 0:
+                        redemptions_est.append((dm[0], a, face))
+        return q, warnings, snap_days_after, redemptions_est
+
+    q, warnings, snap_days_after, redemptions_est = build_q({})
 
     ex = trades[trades.type.isin(TRADE_TYPES) & (trades.units != 0) & (~trades.is_reversal.astype(bool))].copy()
     ex['px'] = (-ex.amount / ex.units).abs()
@@ -557,6 +595,9 @@ def period_b(I, uv_site, units_site=None):
     I['cutover_jumps'] = jumps
     uv = uv.combine_first(ex_px.reindex(columns=assets)) if not ex_px.empty else uv
     uv = uv.reindex(sorted(set(uv.index) | set(days))).ffill().bfill().reindex(days)
+    scale = bond_face_scale(I, q, uv, trades, cutover)
+    if scale:
+        q, warnings, snap_days_after, redemptions_est = build_q(scale)
     mv = (q * uv).fillna(0.0)
     cash = trades[trades.type.isin(TRADE_TYPES) & (trades.trade_date <= ledger_end)].groupby(['trade_date', 'asset_id']).amount.sum().unstack()
     net_inv = (-cash).reindex(index=days, columns=assets).fillna(0.0) if cash is not None and len(cash) else pd.DataFrame(0.0, index=days, columns=assets)
@@ -1054,15 +1095,22 @@ def reconcile(I, pab, f, anchors, adj, kinds, warnings, hwm):
             aid = m.from_isin(h.get('isin'))
             if not aid:
                 unmapped.append(h['name']); continue
-            a = adm.setdefault(aid, dict(qty=0.0, value=0.0))
+            a = adm.setdefault(aid, dict(qty=0.0, value=0.0, clean=0.0, bond=False))
             a['qty'] += h.get('qty') or 0.0
             a['value'] += (h.get('value') or 0.0) + (h.get('accrued') or 0.0)
+            a['clean'] += h.get('value') or 0.0
+            a['bond'] = a['bond'] or h['section'] == 'BONDS'
         rows, bad = [], 0
         for aid in sorted(set(adm) | set(mine.index)):
             q1 = float(mine.units.get(aid, 0.0)); q2 = adm.get(aid, {}).get('qty', 0.0)
-            ok = abs(q1 - q2) <= 1 or (aid.startswith('ARGENT') and q1 > 0 and q2 > 0)
+            v1 = float(mine.mv.get(aid, 0.0)); v2 = adm.get(aid, {}).get('clean', 0.0)
+            # an amortizing bond is counted at original face by the administrator and the custodian: compare value
+            same_qty = abs(q1 - q2) <= 1 or (adm.get(aid, {}).get('bond') and q1 > 0 and q2 > 0)
+            same_val = not v2 or abs(v1 - v2) <= 5000 or abs(v1 / v2 - 1) <= 0.05
+            ok = same_qty and same_val
             bad += 0 if ok else 1
-            rows.append(dict(asset=aid, mine=q1, admin=q2, ok=ok, mv=float(mine.mv.get(aid, 0.0)), mv_admin=adm.get(aid, {}).get('value', 0.0)))
+            rows.append(dict(asset=aid, mine=q1, admin=q2, ok=ok, mv=v1, mv_admin=adm.get(aid, {}).get('value', 0.0),
+                             value_gap=(v1 / v2 - 1) if v2 else None))
         mv1 = sum(r['mv'] for r in rows); mv2 = sum(r['mv_admin'] for r in rows)
         status = 'ok' if bad == 0 and not unmapped else 'warn'
         detail = f"{len(rows) - bad}/{len(rows)} quantidades iguais · valor {mv1/1e6:,.2f} mi vs adm {mv2/1e6:,.2f} mi ({(mv1/mv2-1)*100 if mv2 else 0:+.2f}%)"
@@ -1079,6 +1127,11 @@ def reconcile(I, pab, f, anchors, adj, kinds, warnings, hwm):
             st = 'ok' if abs(bal - adm_bal) < 1 else 'warn'
             add(st, f"Caixa da conta {banks[0]['name']} em {rep['date']:%d/%m/%Y}",
                 f"extrato US$ {bal:,.2f} vs administrador US$ {adm_bal:,.2f}" + ('' if st == 'ok' else ' — falta extrato ou há lançamento fora dele'))
+    if I.get('qty_rescaled'):
+        add('warn', 'Quantidade de título ajustada pelo administrador',
+            f"{len(I['qty_rescaled'])} título(s) com valor mais de 5% diferente do administrador no primeiro relatório depois da troca "
+            "de base, sem operação no meio: a quantidade foi ajustada ao valor do administrador (título amortizável contado pela face "
+            "original). Corrija a quantidade no Portfolio da Bloomberg.", I['qty_rescaled'])
     # 2. estimator vs official month
     for a in adj:
         if a['month_end'] < dt.date(2026, 1, 1):
