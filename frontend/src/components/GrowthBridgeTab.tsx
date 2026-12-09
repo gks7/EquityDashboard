@@ -254,7 +254,7 @@ export default function GrowthBridgeTab({
                 {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ model_data: { bridge } }),
+                    body: JSON.stringify({ model_data: { bridge }, merge: true }),
                 }
             );
             setSaveStatus(res.ok ? "success" : "error");

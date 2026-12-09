@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Save, RefreshCcw, TrendingUp, TrendingDown, Info } from "lucide-react";
 import { authFetch } from "@/lib/authFetch";
 import GrowthBridgeTab, { type BridgeDefaults } from "./GrowthBridgeTab";
+import SpreadsheetModel from "./SpreadsheetModel";
 import ProductBridgeTab, {
     type ProductBridgeConfig,
 } from "./ProductBridgeTab";
@@ -33,6 +34,7 @@ interface TickerConfig {
     bridgeDefaults?: BridgeDefaults;
     bridgeMacroDriver?: string; // indicator name in macro.json to auto-fill marketGrowth (e.g. "Nominal PCE")
     productBridge?: ProductBridgeConfig;
+    sheet?: boolean;            // prototype: Excel-like model sheet next to the bridge
 }
 
 // ─── Per-Ticker Config Map ─────────────────────────────────────────────────
@@ -274,6 +276,7 @@ const TICKER_CONFIGS: Record<string, TickerConfig> = {
         sharesOutstanding: 0.90,
         defaultNetDebt: 12,
         mode: "growth-bridge",
+        sheet: true,
         bridgeMacroDriver: "Nominal PCE",
         bridgeDefaults: {
             marketGrowth: 5.5,
@@ -361,12 +364,56 @@ interface SegmentState {
 interface ModelingTabProps {
     ticker: string;
     currentPrice: number;
+    forwardPE?: number | null;
+    financials?: { date: string; revenue: number; op_income: number }[];
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
-export default function ModelingTab({ ticker, currentPrice }: ModelingTabProps) {
+export default function ModelingTab({ ticker, currentPrice, forwardPE, financials }: ModelingTabProps) {
     const config = TICKER_CONFIGS[ticker] ?? DEFAULT_CONFIG(ticker);
+    const [view, setView] = useState<"bridge" | "sheet">("bridge");
+
+    if (config.mode === "growth-bridge" && config.bridgeDefaults && config.sheet) {
+        return (
+            <div className="space-y-4">
+                <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-1 bg-slate-50 dark:bg-slate-800/50">
+                    {([["bridge", "IRR Bridge"], ["sheet", "Model sheet"]] as const).map(([k, label]) => (
+                        <button
+                            key={k}
+                            onClick={() => setView(k)}
+                            className={`px-4 py-1.5 text-sm font-semibold rounded-md transition-colors ${
+                                view === k
+                                    ? "bg-white dark:bg-slate-900 text-violet-600 dark:text-violet-400 shadow-sm"
+                                    : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                            }`}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+                {view === "bridge" ? (
+                    <GrowthBridgeTab
+                        ticker={ticker}
+                        currentPrice={currentPrice}
+                        defaults={config.bridgeDefaults}
+                        macroDriver={config.bridgeMacroDriver ?? "Nominal PCE"}
+                        methodNote={config.methodNote}
+                        targetYear={config.targetYear}
+                    />
+                ) : (
+                    <SpreadsheetModel
+                        ticker={ticker}
+                        currentPrice={currentPrice}
+                        forwardPE={forwardPE}
+                        financials={financials}
+                        bridgeDefaults={config.bridgeDefaults}
+                        targetYear={config.targetYear}
+                    />
+                )}
+            </div>
+        );
+    }
 
     if (config.mode === "growth-bridge" && config.bridgeDefaults) {
         return (
