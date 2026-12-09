@@ -283,7 +283,7 @@ class AutoRegisterPortfolioAssetsTests(TestCase):
 
 # ───────────────────────────── custody transaction list, old-base currency
 from finance.perf.custody import parse_csv as parse_custody, looks_like_custody_csv, CUSTODY_SUFFIX
-from finance.perf.engine import custody_fill, ps_to_usd
+from finance.perf.engine import custody_fill, ps_to_usd, to_grid
 
 CUSTODY_HDR = ('Valuation date;Banking relationship;Portfolio;Product;Trade date;Trade time;Booking;Value date;Description 1;'
                'Description 2;Description 3;Valor;ISIN;Ccy.;Number/Amt.;Ccy.;Trans. price;Exchange rate;Valuation currency;'
@@ -363,6 +363,20 @@ class CustodyFillTests(TestCase):
         self.assertEqual([s['asset'] for s in out['stale']], ['VALEBZ'])
         self.assertEqual(len(out['no_cash']), 1)
 
+    def test_fills_booked_as_one_manual_adjustment_are_covered(self):
+        D = dt.date
+        cash = self.frame([(D(2026, 4, 1), D(2026, 4, 1), 'BUY', 'QQQ', 1, -500, '')], '0000 00000000.60')
+        cust = self.frame([
+            (D(2026, 3, 26), D(2026, 3, 27), 'SELL', 'XYZ', -8, 100, ''),
+            (D(2026, 3, 26), D(2026, 3, 27), 'SELL', 'XYZ', -2, 25, ''),
+        ], '0000 00000000' + CUSTODY_SUFFIX)
+        manual = pd.DataFrame([dict(trade_date=D(2026, 3, 26), type='SELL', asset_id='XYZ', units=-10, amount=125)])
+        used, out = custody_fill(cash, cust, manual)
+        self.assertEqual(len(used), 0)
+        self.assertEqual(out['stale'], [])
+        _, out2 = custody_fill(cash, cust)
+        self.assertEqual(len(out2['stale']), 2)
+
 
 class OldBaseCurrencyTests(TestCase):
     def test_cad_rows_converted_with_fx_pnl(self):
@@ -388,3 +402,30 @@ class OldBaseCurrencyTests(TestCase):
         # P&L identity holds in USD: close − open (at the previous rate) − flows + dividends
         self.assertAlmostEqual(r.pnl_total, r.amount_close - r.amount_open, places=2)
         self.assertAlmostEqual(out[out.asset_ticker == 'ABC'].iloc[0].amount_close, 5000.0)
+
+    def test_trade_booked_in_usd_on_a_cad_row(self):
+        # buy 5 at USD 72.7 (= CAD 100 at the day's rate) on a position the base keeps in CAD
+        ps = pd.DataFrame([
+            dict(date=dt.date(2026, 1, 29), asset_group='Stock', asset_ticker='XYZ CN', units_close=10, amount_open=1000.0,
+                 amount_close=1000.0, amount_transaction=0.0, avg_price_transaction=0.0, pnl_dividend=0.0, pnl_total=0.0,
+                 price_close=100.0, avg_cost=90.0, currency='CAD'),
+            dict(date=dt.date(2026, 1, 30), asset_group='Stock', asset_ticker='XYZ CN', units_close=15, amount_open=1000.0,
+                 amount_close=1500.0, amount_transaction=369.7, avg_price_transaction=73.94, pnl_dividend=0.0, pnl_total=130.3,
+                 price_close=100.0, avg_cost=90.0, currency='CAD'),
+        ])
+        out = ps_to_usd(ps, []).sort_values('date')
+        r = out.iloc[1]
+        self.assertAlmostEqual(r.amount_transaction, 369.7)                      # already USD: not converted again
+        self.assertAlmostEqual(r.pnl_total, r.amount_close - r.amount_open - r.amount_transaction, places=2)
+        self.assertLess(abs(r.pnl_total), 5)                                     # no phantom gain from the currency gap
+
+
+class DayGridTests(TestCase):
+    def test_weekend_coupon_moves_to_next_business_day(self):
+        days = list(pd.bdate_range('2026-04-16', '2026-04-21').date)
+        rows = pd.DataFrame([dict(trade_date=dt.date(2026, 4, 18), type='COUPON', asset_id='XYZ 5 04/18/30', amount=100.0),
+                             dict(trade_date=dt.date(2026, 4, 17), type='COUPON', asset_id='ABC', amount=50.0),
+                             dict(trade_date=dt.date(2026, 4, 25), type='COUPON', asset_id='ABC', amount=50.0)])
+        out = to_grid(rows, days)
+        self.assertEqual(list(out.trade_date), [dt.date(2026, 4, 20), dt.date(2026, 4, 17)])
+        self.assertAlmostEqual(out.amount.sum(), 150.0)
