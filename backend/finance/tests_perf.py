@@ -279,3 +279,112 @@ class AutoRegisterPortfolioAssetsTests(TestCase):
         self.assertEqual(matcher.from_ticker('NEWCO'), 'NEWCO')
         # idempotent: a second run finds everything already registered
         self.assertEqual(register_unmatched_portfolio_assets(self.cutover), [])
+
+
+# ───────────────────────────── custody transaction list, old-base currency
+from finance.perf.custody import parse_csv as parse_custody, looks_like_custody_csv, CUSTODY_SUFFIX
+from finance.perf.engine import custody_fill, ps_to_usd
+
+CUSTODY_HDR = ('Valuation date;Banking relationship;Portfolio;Product;Trade date;Trade time;Booking;Value date;Description 1;'
+               'Description 2;Description 3;Valor;ISIN;Ccy.;Number/Amt.;Ccy.;Trans. price;Exchange rate;Valuation currency;'
+               'Trans. value;Accrued interest;Realized P/L in %;Realized P/L;Order no.;External reference;Asset class;'
+               'Sub-asset class;Instrument category,')
+
+
+def custody_csv(lines, until='09.12.2026'):
+    pre = '08.12.2026;0000 00000000;0000 00000000 0001;0000 00000000.S1;'
+    body = '\n'.join(pre + l + ',' for l in lines)
+    foot = f'Transaction list: All transactions from 13.12.2025 to {until};;;;;;;;;;;;;;;;;;;;;;;;;;;,'
+    return (CUSTODY_HDR + '\n' + body + '\n' + foot + '\n').encode('utf-8-sig')
+
+
+class CustodyParserTests(TestCase):
+    LINES = [
+        # purchase of an ETF, sale of a bond with accrued interest, a booking reversed and re-booked, a gross dividend
+        "05.11.2026; Various;06.11.2026;06.11.2026;Stock Market Spot Purchase;Invesco QQQ;;1;US46090E1038;;10;USD;500.5 a;;USD;5'005;;;;;1001;;Equities;Common stock;Pooled vehicles",
+        "06.10.2026;;06.10.2026;06.10.2026;Securities Repayment;5.25 Ultrap 26Nts-S;;1;USL9412AAA53;USD;-1'000;;100%;;USD;-1'000;;0.06;1;1002;;Bonds;Straight bonds;Direct investments",
+        "02.04.2026;;06.04.2026;06.04.2026;Stock Market Spot Sale;Invesco QQQ;;1;US46090E1038;;-100;USD;500;;USD;-50'000;;;;;1;;Equities;Common stock;Pooled vehicles",
+        "02.04.2026;;08.05.2026;06.04.2026;Reversal;Stock Market Spot Sale;Invesco QQQ;1;US46090E1038;;100;USD;500;;USD;50'000;;;;;1;;Equities;Common stock;Pooled vehicles",
+        "02.04.2026;;08.05.2026;06.04.2026;Stock Market Spot Sale;Invesco QQQ;;1;US46090E1038;;-100;USD;500;;USD;-50'000;;;;;1;;Equities;Common stock;Pooled vehicles",
+        "21.09.2026;;08.10.2026;08.10.2026;Dividend fund foreign;Invesco QQQ;;1;US46090E1038;USD;12.34;;;;USD;12;;;;1003;;Equities;Common stock;Pooled vehicles",
+        "28.08.2026;;28.08.2026;28.08.2026;Outgoing from Securities Transfer;ARG 30 Bds SU;;1;US040114HS26;USD;-1'000;;0.55;;USD;;;;;;;Bonds;Straight bonds;Direct investments",
+    ]
+
+    def test_parse(self):
+        data = custody_csv(self.LINES)
+        self.assertTrue(looks_like_custody_csv(data))
+        meta, rows = parse_custody(data, AliasMatcher(ALIASES))
+        self.assertEqual(meta['until'], dt.date(2026, 12, 9))
+        self.assertTrue(rows[0]['account'].endswith(CUSTODY_SUFFIX))
+        buy = rows[0]
+        self.assertEqual((buy['type'], buy['asset_id'], buy['units'], buy['amount']), ('BUY', 'QQQ', 10.0, -5005.0))
+        self.assertAlmostEqual(buy['price'], 500.5)
+        rep = rows[1]
+        self.assertEqual((rep['type'], rep['asset_id'], rep['units'], rep['amount']), ('REDEMPTION', 'UGPABZ 5.25 10/06/26', -1000.0, 1000.0))
+        self.assertEqual(sum(r['units'] for r in rows[2:5]), -100.0)            # sale, reversal, re-booking → one sale
+        self.assertTrue(rows[3]['is_reversal'])
+        self.assertEqual(len({r['txn_no'] for r in rows}), len(rows))           # identical bookings keep distinct keys
+        div = rows[5]
+        self.assertEqual((div['type'], div['asset_id']), ('DIVIDEND', 'QQQ'))
+        self.assertAlmostEqual(div['amount'], 12.34 * 0.7, places=2)          # net of withholding, as the cash statement
+        self.assertEqual(rows[6]['type'], 'OTHER')
+        # a cumulative re-export maps the same rows to the same keys
+        _, again = parse_custody(data, AliasMatcher(ALIASES))
+        self.assertEqual([r['txn_no'] for r in rows], [r['txn_no'] for r in again])
+
+    def test_not_custody(self):
+        self.assertFalse(looks_like_custody_csv(b'PK\x03\x04 not a csv'))
+
+
+class CustodyFillTests(TestCase):
+    def frame(self, rows, account):
+        cols = ['trade_date', 'booking_date', 'type', 'asset_id', 'units', 'amount', 'desc1']
+        df = pd.DataFrame([dict(zip(cols, r)) for r in rows])
+        df['account'] = account
+        return df
+
+    def test_only_what_the_cash_statement_misses(self):
+        D = dt.date
+        cash = self.frame([
+            (D(2026, 9, 21), D(2026, 10, 8), 'DIVIDEND', 'QQQ', 0, 8.64, ''),
+            (D(2026, 9, 30), D(2026, 10, 2), 'BUY', 'HYCB', 100, -700, ''),
+        ], '0000 00000000.60')
+        cust = self.frame([
+            (D(2026, 9, 21), D(2026, 10, 8), 'DIVIDEND', 'QQQ', 0, 8.64, ''),         # already in the cash statement
+            (D(2026, 9, 30), D(2026, 10, 2), 'BUY', 'HYCB', 100, -700, ''),       # idem
+            (D(2026, 9, 18), D(2026, 10, 30), 'DIVIDEND', 'SPY', 0, 7.0, ''),         # paid after the statement → fill
+            (D(2026, 11, 12), D(2026, 11, 13), 'BUY', 'TSM', 10, -4000, ''),         # after the statement → fill
+            (D(2026, 9, 25), D(2026, 9, 28), 'SELL', 'VALEBZ', -1000, 1010, ''),     # inside it but missing → report only
+            (D(2026, 11, 20), D(2026, 11, 20), 'OTHER', 'ARG', -1000, 0, 'Outgoing'),  # move without cash → report
+        ], '0000 00000000' + CUSTODY_SUFFIX)
+        used, out = custody_fill(cash, cust)
+        self.assertEqual(sorted(used.asset_id), ['SPY', 'TSM'])
+        self.assertEqual(out['cash_end'], D(2026, 10, 8))
+        self.assertEqual([s['asset'] for s in out['stale']], ['VALEBZ'])
+        self.assertEqual(len(out['no_cash']), 1)
+
+
+class OldBaseCurrencyTests(TestCase):
+    def test_cad_rows_converted_with_fx_pnl(self):
+        ps = pd.DataFrame([
+            dict(date=dt.date(2026, 3, 23), asset_group='Stock', asset_ticker='XYZ CN', units_close=10, amount_open=1000.0,
+                 amount_close=1050.0, amount_transaction=0.0, pnl_dividend=0.0, pnl_total=50.0, price_close=105.0,
+                 avg_cost=90.0, currency='CAD'),
+            dict(date=dt.date(2026, 3, 24), asset_group='Stock', asset_ticker='XYZ CN', units_close=10, amount_open=1050.0,
+                 amount_close=1000.0, amount_transaction=0.0, pnl_dividend=0.0, pnl_total=-50.0, price_close=100.0,
+                 avg_cost=90.0, currency='CAD'),
+            dict(date=dt.date(2026, 3, 24), asset_group='Stock', asset_ticker='ABC', units_close=10, amount_open=4900.0,
+                 amount_close=5000.0, amount_transaction=0.0, pnl_dividend=0.0, pnl_total=100.0, price_close=500.0,
+                 avg_cost=400.0, currency='USD'),
+        ])
+        info = []
+        out = ps_to_usd(ps, info)
+        self.assertEqual(info[0][:2], ('ok', 'CAD'))
+        f24 = 0.72734                                    # ECB CAD→USD on 24/03/2026
+        csu = out[out.asset_ticker == 'XYZ CN'].sort_values('date')
+        self.assertTrue((csu.currency == 'USD').all())
+        r = csu.iloc[1]
+        self.assertAlmostEqual(r.price_close / 100.0, f24, delta=0.01)
+        # P&L identity holds in USD: close − open (at the previous rate) − flows + dividends
+        self.assertAlmostEqual(r.pnl_total, r.amount_close - r.amount_open, places=2)
+        self.assertAlmostEqual(out[out.asset_ticker == 'ABC'].iloc[0].amount_close, 5000.0)

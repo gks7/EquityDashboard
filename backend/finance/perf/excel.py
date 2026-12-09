@@ -214,7 +214,7 @@ def build_workbook(payload, frames):
     _title(ws, 'Posições e P&L diário por ativo')
     x = frames['pab'][['date', 'asset_id', 'bucket', 'units', 'price', 'mv_open', 'mv_close', 'net_invested', 'income', 'pnl', 'ret', 'contrib', 'source']].copy()
     x['date'] = x.date.dt.date
-    x = x[(x.mv_close.abs() > 0) | (x.pnl.abs() > 0.01)].sort_values(['date', 'asset_id'])
+    x = x[(x.mv_close.abs() > 0) | (x.pnl.abs() > 0.01) | (x.net_invested.abs() > 0.01) | (x.income.abs() > 0.01)].sort_values(['date', 'asset_id'])
     x.columns = ['Data', 'Ativo', 'Classe', 'Quantidade', 'Preço', 'Valor abertura', 'Valor fechamento', 'Investido no dia', 'Proventos', 'P&L', 'Retorno', 'Contribuição', 'Fonte']
     _table(ws, x, 4, {'Quantidade': '#,##0.##', 'Preço': '#,##0.0000', 'Valor abertura': USD, 'Valor fechamento': USD, 'Investido no dia': USD,
                       'Proventos': USD2, 'P&L': USD, 'Retorno': PCT, 'Contribuição': '0.000%'}, {'Ativo': 24, 'Fonte': 26, 'Classe': 18})
