@@ -145,12 +145,16 @@ def load_inputs(today=None):
 
     ps = pd.DataFrame(list(PositionSnapshot.objects.filter(fund__icontains=FUND_POSITION_NAME, date__lte=cutover).values(
         'date', 'asset_group', 'asset_ticker', 'units_close', 'amount_open', 'amount_close', 'amount_transaction',
-        'pnl_dividend', 'pnl_total', 'price_close', 'avg_cost', 'currency')))
+        'pnl_dividend', 'pnl_total', 'price_close', 'avg_cost', 'currency', 'avg_price_transaction')))
     fx_info = []
     if not ps.empty:
         ps['asset_id'] = [matcher.from_ticker(t) or t for t in ps.asset_ticker]
         ps = ps_to_usd(ps, fx_info)
 
+    man = pd.DataFrame(list(ManualLedgerEntry.objects.values()))
+    if not man.empty:
+        man = man.assign(is_reversal=False, source='Ajuste manual', counterparty='', desc1=man.note, desc2='', txn_no='',
+                         booking_date=man.trade_date, value_date=man.trade_date, price=None, accrued=None)
     tx = pd.DataFrame(list(BankTransaction.objects.values()))
     custody = dict(used=0, stale=[], no_cash=[], cash_end=None)
     if not tx.empty:
@@ -158,13 +162,9 @@ def load_inputs(today=None):
         is_cust = tx.account.astype(str).str.endswith(CUSTODY_SUFFIX)
         cash, cust = tx[~is_cust].copy(), tx[is_cust].copy()
         cash['source'] = 'Extrato'
-        used, custody = custody_fill(cash, cust)
+        used, custody = custody_fill(cash, cust, man)
         used['source'] = 'Custódia'
         tx = pd.concat([d for d in (cash, used) if not d.empty], ignore_index=True) if (len(cash) or len(used)) else cash
-    man = pd.DataFrame(list(ManualLedgerEntry.objects.values()))
-    if not man.empty:
-        man = man.assign(is_reversal=False, source='Ajuste manual', counterparty='', desc1=man.note, desc2='', txn_no='',
-                         booking_date=man.trade_date, value_date=man.trade_date, price=None, accrued=None)
     led = pd.concat([d for d in (tx, man) if not d.empty], ignore_index=True) if (not tx.empty or not man.empty) else pd.DataFrame(
         columns=['trade_date', 'type', 'asset_id', 'units', 'amount', 'is_reversal', 'source', 'counterparty', 'desc1', 'desc2', 'txn_no', 'booking_date'])
     led['asset_id'] = led['asset_id'].fillna('').astype(str)
@@ -215,7 +215,12 @@ def load_fx(ccy):
 def ps_to_usd(ps, info):
     """The old CS/Bloomberg base keeps prices and amounts of a non-USD listing (e.g. a Toronto listing in CAD) in its
     own currency. Convert them to USD with that day's rate; the opening amount uses the previous row's
-    rate, so the P&L picks up the currency move: pnl_usd = pnl_local·fx_t + open_local·(fx_t − fx_prev)."""
+    rate, so the P&L picks up the currency move.
+
+    A trade on such a row can be booked in the settlement currency (USD) while the position stays in the
+    local one: the base then shows a gain on the trade day that is only the currency gap. The trade's
+    currency is read from its average price — closer to price_close·fx (USD) or to price_close (local).
+    With tx_usd the trade in USD: pnl_usd = (pnl_raw + tx_raw)·fx_t + open_local·(fx_t − fx_prev) − tx_usd."""
     if ps.empty or 'currency' not in ps.columns:
         return ps
     ps = ps.copy()
@@ -233,9 +238,15 @@ def ps_to_usd(ps, info):
         f_p = f_t.groupby(rows.asset_ticker).shift(1).fillna(f_t)
         num = lambda c: pd.to_numeric(rows[c], errors='coerce')
         open_l = num('amount_open').fillna(0.0)
-        ps.loc[rows.index, 'pnl_total'] = num('pnl_total') * f_t + open_l * (f_t - f_p)
+        tx_raw = num('amount_transaction').fillna(0.0)
+        pc = num('price_close')
+        apt = num('avg_price_transaction') if 'avg_price_transaction' in rows.columns else pd.Series(np.nan, index=rows.index)
+        in_usd = (apt > 0) & (pc > 0) & ((apt / (pc * f_t) - 1).abs() < (apt / pc - 1).abs())
+        tx_usd = tx_raw.where(in_usd, tx_raw * f_t)
+        ps.loc[rows.index, 'pnl_total'] = (num('pnl_total') + tx_raw) * f_t + open_l * (f_t - f_p) - tx_usd
         ps.loc[rows.index, 'amount_open'] = num('amount_open') * f_p
-        for c in ('amount_close', 'amount_transaction', 'pnl_dividend', 'price_close', 'avg_cost'):
+        ps.loc[rows.index, 'amount_transaction'] = tx_usd
+        for c in ('amount_close', 'pnl_dividend', 'price_close', 'avg_cost'):
             ps.loc[rows.index, c] = num(c) * f_t
         ps.loc[rows.index, 'currency'] = 'USD'
         info.append(('ok', ccy, tickers))
@@ -243,7 +254,7 @@ def ps_to_usd(ps, info):
 
 
 # ───────────────────────────────────────────────────────────── custody transaction list
-def custody_fill(cash, cust):
+def custody_fill(cash, cust, manual=None):
     """Pick the custody rows the cash statement does not already hold.
 
     A custody row is the same event as a cash-statement row when asset and kind agree and: for a trade,
@@ -262,7 +273,7 @@ def custody_fill(cash, cust):
     cand['g'] = cand.type.map(grp)
     cand['td'] = pd.to_datetime(cand.trade_date).dt.date
     taken = set()
-    keep = []
+    keep, stale = [], []
     cust = cust.copy()
     cust['bk'] = bd(cust)
     for i, r in cust.iterrows():
@@ -282,7 +293,22 @@ def custody_fill(cash, cust):
         elif cash_end is None or r.bk > cash_end:
             keep.append(i)
         else:
-            out['stale'].append(dict(date=str(td), type=r.type, asset=r.asset_id, units=float(r.units or 0), amount=float(r.amount)))
+            stale.append(i)
+    # a trade split in several fills (or booked, reversed and re-booked) may sit in the books as one manual
+    # adjustment: same asset, net units equal, within 3 days → covered, not a gap
+    if stale and manual is not None and len(manual):
+        mt = manual[manual.type.isin(['BUY', 'SELL', 'REDEMPTION'])].copy()
+        mt['td'] = pd.to_datetime(mt.trade_date).dt.date
+        st = cust.loc[stale]
+        st = st.assign(td=pd.to_datetime(st.trade_date).dt.date)
+        for (a, d), g in st[st.type.isin(['BUY', 'SELL', 'REDEMPTION'])].groupby(['asset_id', 'td']):
+            hit = mt[(mt.asset_id == a) & ((mt.td - d).map(lambda x: abs(x.days)) <= 3) & ((mt.units - g.units.sum()).abs() < 0.5)]
+            if len(hit):
+                stale = [i for i in stale if i not in set(g.index)]
+    for i in stale:
+        r = cust.loc[i]
+        out['stale'].append(dict(date=str(pd.Timestamp(r.trade_date).date()), type=r.type, asset=r.asset_id,
+                                 units=float(r.units or 0), amount=float(r.amount)))
     used = cust.loc[keep].drop(columns=['bk'])
     out['used'] = len(used)
     return used, out
@@ -530,7 +556,7 @@ def period_b(I, uv_site, units_site=None):
         net_inv.loc[after] = (dq * uv.loc[after]).fillna(0.0).values
         st = dq.stack()
         I['inferred_trades'] = [(d, a, float(u), float(uv.loc[d, a]) if pd.notna(uv.loc[d, a]) else None)
-                                for (d, a), u in st[st.abs() > 1e-6].items()
+                                for (d, a), u in st[st.abs() > 0.5].items()
                                 if not any(r[0] == d and r[1] == a for r in redemptions_est)]
         # coupons are not in any upload: credit the scheduled coupon (the dirty price drops on the ex-date)
         info = {a['asset_id']: a for a in I['aliases']}
