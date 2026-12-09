@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-08T05:44:36Z",
+  "generated_at": "2026-12-09T02:50:42Z",
   "rolling_window_years": 10,
   "recession_months": [],
   "bond_chart": {
@@ -587,7 +587,7 @@
         },
         {
           "month": "2026-12",
-          "value": 4.34
+          "value": 4.37
         }
       ]
     },
@@ -1469,7 +1469,7 @@
         },
         {
           "month": "2026-12",
-          "value": 2.9
+          "value": 2.89
         }
       ]
     },
@@ -1763,7 +1763,7 @@
         },
         {
           "month": "2026-12",
-          "value": 2.12
+          "value": 2.13
         }
       ]
     },
@@ -1917,7 +1917,7 @@
         },
         {
           "month": "2026-12",
-          "value": 0.94
+          "value": 0.96
         }
       ]
     }
@@ -12865,7 +12865,7 @@
           "transform_label": "%",
           "bad_when_high": true,
           "frequency": "D",
-          "latest_value": 3.55,
+          "latest_value": 3.63,
           "latest_month": "2026-12",
           "sparkline": [
             {
@@ -12962,7 +12962,7 @@
             },
             {
               "date": "2026-12",
-              "value": 3.55
+              "value": 3.63
             }
           ],
           "cells": [
@@ -13394,9 +13394,9 @@
             },
             {
               "month": "2026-12",
-              "value": 3.55,
-              "z": 1.49,
-              "color": "#ea653f"
+              "value": 3.63,
+              "z": 1.722,
+              "color": "#e2422f"
             }
           ]
         },
@@ -13949,7 +13949,7 @@
           "transform_label": "%",
           "bad_when_high": false,
           "frequency": "D",
-          "latest_value": 0.22,
+          "latest_value": 0.18,
           "latest_month": "2026-12",
           "sparkline": [
             {
@@ -14046,7 +14046,7 @@
             },
             {
               "date": "2026-12",
-              "value": 0.22
+              "value": 0.18
             }
           ],
           "cells": [
@@ -14478,9 +14478,9 @@
             },
             {
               "month": "2026-12",
-              "value": 0.22,
-              "z": -0.187,
-              "color": "#fed072"
+              "value": 0.18,
+              "z": -0.26,
+              "color": "#fecd71"
             }
           ]
         }
