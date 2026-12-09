@@ -474,13 +474,16 @@ def bond_face_scale(I, q, uv, trades, cutover):
             continue
         aid = I['matcher'].from_isin(h['isin'])
         if aid:
-            adm[aid] = adm.get(aid, 0.0) + float(h.get('value') or 0.0)
+            c, d = adm.get(aid, (0.0, 0.0))
+            v = float(h.get('value') or 0.0)
+            adm[aid] = (c + v, d + v + float(h.get('accrued') or 0.0))
     traded = set(trades[(trades.trade_date > cutover) & (trades.trade_date <= rd)].asset_id)
     out = {}
-    for a, v in adm.items():
-        if a not in q.columns or a in traded or v <= 0 or pd.isna(uv.loc[rd, a]):
+    for a, (clean, dirty) in adm.items():
+        if a not in q.columns or a in traded or clean <= 0 or pd.isna(uv.loc[rd, a]):
             continue
         mine = float(q.loc[rd, a] * uv.loc[rd, a])
+        v = min((clean, dirty), key=lambda x: abs(mine - x))      # the mark here may be clean or dirty
         if mine > 0 and abs(mine / v - 1) > 0.05 and abs(mine - v) > 5000:
             out[a] = v / mine
             I['qty_rescaled'].append(dict(asset=a, date=str(rd), units=float(q.loc[rd, a]), units_new=float(q.loc[rd, a] * v / mine),
@@ -1106,7 +1109,8 @@ def reconcile(I, pab, f, anchors, adj, kinds, warnings, hwm):
             v1 = float(mine.mv.get(aid, 0.0)); v2 = adm.get(aid, {}).get('clean', 0.0)
             # an amortizing bond is counted at original face by the administrator and the custodian: compare value
             same_qty = abs(q1 - q2) <= 1 or (adm.get(aid, {}).get('bond') and q1 > 0 and q2 > 0)
-            same_val = not v2 or abs(v1 - v2) <= 5000 or abs(v1 / v2 - 1) <= 0.05
+            v3 = adm.get(aid, {}).get('value', 0.0)        # with accrued: a bond's mark here can be clean or dirty
+            same_val = not v2 or any(abs(v1 - v) <= 5000 or abs(v1 / v - 1) <= 0.05 for v in (v2, v3) if v)
             ok = same_qty and same_val
             bad += 0 if ok else 1
             rows.append(dict(asset=aid, mine=q1, admin=q2, ok=ok, mv=v1, mv_admin=adm.get(aid, {}).get('value', 0.0),
