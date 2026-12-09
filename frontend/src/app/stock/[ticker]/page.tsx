@@ -296,7 +296,7 @@ export default function StockDetailPage({ params }: { params: Promise<{ ticker: 
             </div>
 
             {activeTab === 'modeling' ? (
-                <ModelingTab ticker={ticker} currentPrice={currentPrice} />
+                <ModelingTab ticker={ticker} currentPrice={currentPrice} forwardPE={stock.forward_pe} financials={stock.financials} />
             ) : activeTab === 'overview' ? (
                 <>
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

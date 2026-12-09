@@ -142,6 +142,12 @@ class StockViewSet(viewsets.ModelViewSet):
         model_data = request.data.get('model_data')
         if model_data is None:
             return Response({'error': 'model_data is required'}, status=status.HTTP_400_BAD_REQUEST)
+        # merge=true: update only the top-level keys sent (e.g. {"sheet": ...})
+        # so the IRR bridge and the spreadsheet don't overwrite each other.
+        if request.data.get('merge') and isinstance(model_data, dict):
+            existing = ValuationModel.objects.filter(stock=stock).first()
+            if existing and isinstance(existing.model_data, dict):
+                model_data = {**existing.model_data, **model_data}
         ValuationModel.objects.update_or_create(
             stock=stock,
             defaults={'model_data': model_data}
