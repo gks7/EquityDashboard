@@ -283,7 +283,7 @@ class AutoRegisterPortfolioAssetsTests(TestCase):
 
 # ───────────────────────────── custody transaction list, old-base currency
 from finance.perf.custody import parse_csv as parse_custody, looks_like_custody_csv, CUSTODY_SUFFIX
-from finance.perf.engine import custody_fill, ps_to_usd
+from finance.perf.engine import custody_fill, ps_to_usd, to_grid
 
 CUSTODY_HDR = ('Valuation date;Banking relationship;Portfolio;Product;Trade date;Trade time;Booking;Value date;Description 1;'
                'Description 2;Description 3;Valor;ISIN;Ccy.;Number/Amt.;Ccy.;Trans. price;Exchange rate;Valuation currency;'
@@ -418,3 +418,14 @@ class OldBaseCurrencyTests(TestCase):
         self.assertAlmostEqual(r.amount_transaction, 369.7)                      # already USD: not converted again
         self.assertAlmostEqual(r.pnl_total, r.amount_close - r.amount_open - r.amount_transaction, places=2)
         self.assertLess(abs(r.pnl_total), 5)                                     # no phantom gain from the currency gap
+
+
+class DayGridTests(TestCase):
+    def test_weekend_coupon_moves_to_next_business_day(self):
+        days = list(pd.bdate_range('2026-04-16', '2026-04-21').date)
+        rows = pd.DataFrame([dict(trade_date=dt.date(2026, 4, 18), type='COUPON', asset_id='XYZ 5 04/18/30', amount=100.0),
+                             dict(trade_date=dt.date(2026, 4, 17), type='COUPON', asset_id='ABC', amount=50.0),
+                             dict(trade_date=dt.date(2026, 4, 25), type='COUPON', asset_id='ABC', amount=50.0)])
+        out = to_grid(rows, days)
+        self.assertEqual(list(out.trade_date), [dt.date(2026, 4, 20), dt.date(2026, 4, 17)])
+        self.assertAlmostEqual(out.amount.sum(), 150.0)

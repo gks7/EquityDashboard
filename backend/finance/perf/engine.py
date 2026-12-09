@@ -254,6 +254,18 @@ def ps_to_usd(ps, info):
 
 
 # ───────────────────────────────────────────────────────────── custody transaction list
+def to_grid(rows, days):
+    """The day grid holds business days only. A coupon or trade dated on a weekend (a coupon due on a
+    Saturday) is moved to the next grid day instead of falling off the grid and out of the P&L."""
+    if rows.empty:
+        return rows
+    grid = pd.DatetimeIndex(pd.to_datetime(list(days)))
+    pos = grid.searchsorted(pd.to_datetime(rows.trade_date))
+    rows = rows[pos < len(grid)].copy()
+    rows['trade_date'] = [grid[i].date() for i in pos[pos < len(grid)]]
+    return rows
+
+
 def custody_fill(cash, cust, manual=None):
     """Pick the custody rows the cash statement does not already hold.
 
@@ -454,6 +466,7 @@ def period_b(I, uv_site, units_site=None):
     post = led[(pd.to_datetime(led.trade_date).dt.date > cutover)].copy()
     post['trade_date'] = pd.to_datetime(post.trade_date).dt.date
     post = post[post.trade_date <= today]
+    post = to_grid(post, days)
     trades = post[post.type.isin(TRADE_TYPES + ('REDEMPTION',)) & (post.asset_id != '')]
     income = post[post.type.isin(INCOME_TYPES) & (post.asset_id != '')]
     # Statement coverage (cash statement + custody transaction list): after its last date, positions come
