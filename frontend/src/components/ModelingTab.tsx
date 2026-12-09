@@ -5,6 +5,7 @@ import { Save, RefreshCcw, TrendingUp, TrendingDown, Info } from "lucide-react";
 import { authFetch } from "@/lib/authFetch";
 import GrowthBridgeTab, { type BridgeDefaults } from "./GrowthBridgeTab";
 import SpreadsheetModel from "./SpreadsheetModel";
+import { hasSheetTemplate } from "@/lib/sheetTemplates";
 import ProductBridgeTab, {
     type ProductBridgeConfig,
 } from "./ProductBridgeTab";
@@ -123,6 +124,7 @@ const TICKER_CONFIGS: Record<string, TickerConfig> = {
     },
     META: {
         label: "Sum-of-the-Parts",
+        sheet: true,
         targetYear: 2031,
         sharesOutstanding: 2.5,
         defaultNetDebt: -50,
@@ -372,51 +374,13 @@ interface ModelingTabProps {
 
 export default function ModelingTab({ ticker, currentPrice, forwardPE, financials }: ModelingTabProps) {
     const config = TICKER_CONFIGS[ticker] ?? DEFAULT_CONFIG(ticker);
-    const [view, setView] = useState<"bridge" | "sheet">("bridge");
+    const [view, setView] = useState<"main" | "sheet">("main");
 
-    if (config.mode === "growth-bridge" && config.bridgeDefaults && config.sheet) {
-        return (
-            <div className="space-y-4">
-                <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-1 bg-slate-50 dark:bg-slate-800/50">
-                    {([["bridge", "IRR Bridge"], ["sheet", "Model sheet"]] as const).map(([k, label]) => (
-                        <button
-                            key={k}
-                            onClick={() => setView(k)}
-                            className={`px-4 py-1.5 text-sm font-semibold rounded-md transition-colors ${
-                                view === k
-                                    ? "bg-white dark:bg-slate-900 text-violet-600 dark:text-violet-400 shadow-sm"
-                                    : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
-                            }`}
-                        >
-                            {label}
-                        </button>
-                    ))}
-                </div>
-                {view === "bridge" ? (
-                    <GrowthBridgeTab
-                        ticker={ticker}
-                        currentPrice={currentPrice}
-                        defaults={config.bridgeDefaults}
-                        macroDriver={config.bridgeMacroDriver ?? "Nominal PCE"}
-                        methodNote={config.methodNote}
-                        targetYear={config.targetYear}
-                    />
-                ) : (
-                    <SpreadsheetModel
-                        ticker={ticker}
-                        currentPrice={currentPrice}
-                        forwardPE={forwardPE}
-                        financials={financials}
-                        bridgeDefaults={config.bridgeDefaults}
-                        targetYear={config.targetYear}
-                    />
-                )}
-            </div>
-        );
-    }
-
+    let main: React.ReactNode;
+    let mainLabel = "SOTP";
     if (config.mode === "growth-bridge" && config.bridgeDefaults) {
-        return (
+        mainLabel = "IRR Bridge";
+        main = (
             <GrowthBridgeTab
                 ticker={ticker}
                 currentPrice={currentPrice}
@@ -426,10 +390,9 @@ export default function ModelingTab({ ticker, currentPrice, forwardPE, financial
                 targetYear={config.targetYear}
             />
         );
-    }
-
-    if (config.mode === "product-bridge" && config.productBridge) {
-        return (
+    } else if (config.mode === "product-bridge" && config.productBridge) {
+        mainLabel = "Product Bridge";
+        main = (
             <ProductBridgeTab
                 ticker={ticker}
                 currentPrice={currentPrice}
@@ -438,10 +401,42 @@ export default function ModelingTab({ ticker, currentPrice, forwardPE, financial
                 targetYear={config.targetYear}
             />
         );
+    } else {
+        main = <SotpTab ticker={ticker} currentPrice={currentPrice} config={config} />;
     }
 
+    if (!config.sheet || !hasSheetTemplate(ticker)) return main;
+
     return (
-        <SotpTab ticker={ticker} currentPrice={currentPrice} config={config} />
+        <div className="space-y-4">
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-1 bg-slate-50 dark:bg-slate-800/50">
+                {([["main", mainLabel], ["sheet", "Model sheet"]] as const).map(([k, label]) => (
+                    <button
+                        key={k}
+                        onClick={() => setView(k)}
+                        className={`px-4 py-1.5 text-sm font-semibold rounded-md transition-colors ${
+                            view === k
+                                ? "bg-white dark:bg-slate-900 text-violet-600 dark:text-violet-400 shadow-sm"
+                                : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                        }`}
+                    >
+                        {label}
+                    </button>
+                ))}
+            </div>
+            {view === "main" ? (
+                main
+            ) : (
+                <SpreadsheetModel
+                    ticker={ticker}
+                    currentPrice={currentPrice}
+                    forwardPE={forwardPE}
+                    financials={financials}
+                    bridgeDefaults={config.bridgeDefaults}
+                    targetYear={config.targetYear}
+                />
+            )}
+        </div>
     );
 }
 
