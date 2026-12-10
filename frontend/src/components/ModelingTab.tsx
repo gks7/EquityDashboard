@@ -376,6 +376,19 @@ export default function ModelingTab({ ticker, currentPrice, forwardPE, financial
     const config = TICKER_CONFIGS[ticker] ?? DEFAULT_CONFIG(ticker);
     const [view, setView] = useState<"main" | "sheet">("main");
 
+    // Names with a sheet template but no dedicated config: the sheet is the model.
+    if (!TICKER_CONFIGS[ticker] && hasSheetTemplate(ticker)) {
+        return (
+            <SpreadsheetModel
+                ticker={ticker}
+                currentPrice={currentPrice}
+                forwardPE={forwardPE}
+                financials={financials}
+                targetYear={config.targetYear}
+            />
+        );
+    }
+
     let main: React.ReactNode;
     let mainLabel = "SOTP";
     if (config.mode === "growth-bridge" && config.bridgeDefaults) {

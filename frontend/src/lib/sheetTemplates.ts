@@ -569,11 +569,179 @@ function buildMeta(ctx: TemplateContext): WorkbookData {
     return workbook(ctx.ticker, m.sheet(), S.sheet, links);
 }
 
+// ─── BLK: AUM × fee rate + technology services → EPS × exit P/E ─────────────
+// FY2025A figures from BlackRock's 4Q25 earnings release (15-Jan-2026), "as adjusted"
+// where BlackRock reports both (operating income, net income, EPS).
+
+function buildBlk(ctx: TemplateContext): WorkbookData {
+    const S = scenarioSheet([
+        { key: "org", label: "Organic AUM growth (net flows; 2025 organic base fee growth was 9%)", kind: "pct", bear: 0.03, base: 0.06, bull: 0.08 },
+        { key: "mkt", label: "Market appreciation of AUM", kind: "pct", bear: 0.02, base: 0.05, bull: 0.07 },
+        { key: "feeDrift", label: "Change in base fee rate per year (mix: ETFs vs. private markets)", kind: "pct", bear: -0.02, base: -0.005, bull: 0.01 },
+        { key: "perfPct", label: "Performance fees as % of base fees (2025A: 7.4%)", kind: "pct", bear: 0.05, base: 0.07, bull: 0.09 },
+        { key: "techG", label: "Technology services & subscription growth (2025 organic ACV +16%)", kind: "pct", bear: 0.08, base: 0.12, bull: 0.16 },
+        { key: "mgn", label: `Adj. operating income / total revenue, ${ctx.targetYear}E (path from 2025A)`, kind: "pct", bear: 0.37, base: 0.41, bull: 0.44 },
+        { key: "tax", label: "Effective tax rate (2025A as adjusted: 21.5%)", kind: "pct", bear: 0.22, base: 0.22, bull: 0.22 },
+        { key: "shareRed", label: "Net share count reduction per year", kind: "pct", bear: 0.0, base: 0.005, bull: 0.01 },
+        { key: "dpsG", label: "Dividend per share growth after 2026E", kind: "pct", bear: 0.06, base: 0.08, bull: 0.10 },
+        { key: "exitPE", label: `Exit P/E, ${ctx.targetYear}E`, kind: "mult", bear: 16, base: 20, bull: 23 },
+    ]);
+
+    const m = new ModelSheet(ctx.targetYear);
+    const { ref, abs } = m;
+    const F = FIRST, Lc = m.LAST, C = BASE_COL;
+    const N = m.years.length;       // ramps from 2025A to targetYear
+    const n = m.years.length - 1;   // IRR horizon (2026E → targetYear)
+    const p = (name: string, c: number) => ref(name, c - 1);
+    m.header(`${ctx.ticker} — AUM & fees model`, NOTE, L("FY2025A", "colHead"));
+    const next = m.plan(5, [
+        { sec: "ASSETS UNDER MANAGEMENT" }, "aum", "aumAvg", "aumG", "feeRate", null,
+        { sec: "REVENUE" }, "base", "perf", "tech", "other", "rev", "revG", "revChk", null,
+        { sec: "EARNINGS (AS ADJUSTED)" }, "mgn", "oi", "nonOp", "ni", "shares", "eps", "epsG", null,
+        { sec: "PER SHARE & VALUATION" }, "dps", "payout", "pe", "price", "cf", null,
+        { sec: "RETURNS" }, "irr", "target", "upside", "epsCagr", "aumT", "divc", null,
+    ]);
+
+    // AUM
+    m.line("aum", "AUM, end of year", "US$ B", {
+        labelStyle: "labelBold",
+        base: { v: 14041.518, s: "inNum1" },
+        proj: (c) => ({ f: `=${p("aum", c)}*(1+${S.ref("org")}+${S.ref("mkt")})`, s: "num1" }),
+    });
+    m.line("aumAvg", "Average AUM", "US$ B", {
+        base: { v: 12603.633, s: "inNum1" },
+        proj: (c) => ({ f: `=(${p("aum", c)}+${ref("aum", c)})/2`, s: "num1" }),
+    });
+    m.line("aumG", "  AUM growth (organic + market)", "%", {
+        base: { f: `=${ref("aum", C)}/11551.251-1`, s: "pct" },
+        proj: (c) => ({ f: `=${ref("aum", c)}/${p("aum", c)}-1`, s: "pct" }),
+    });
+    m.line("feeRate", "Base fee rate (incl. securities lending) on avg AUM", "bps", {
+        base: { f: `=${ref("base", C)}/${ref("aumAvg", C)}*10000`, s: "num1" },
+        proj: (c) => ({ f: `=${p("feeRate", c)}*(1+${S.ref("feeDrift")})`, s: "num1" }),
+    });
+
+    // Revenue
+    m.line("base", "Base fees & securities lending", "US$ B", {
+        base: { v: 19.179, s: "inNum1" },
+        proj: (c) => ({ f: `=${ref("aumAvg", c)}*${ref("feeRate", c)}/10000`, s: "num1" }),
+    });
+    m.line("perf", "Performance fees", "US$ B", {
+        base: { v: 1.424, s: "inNum1" },
+        proj: (c) => ({ f: `=${ref("base", c)}*${S.ref("perfPct")}`, s: "num1" }),
+    });
+    m.line("tech", "Technology services & subscription (Aladdin, Preqin)", "US$ B", {
+        base: { v: 1.981, s: "inNum1" },
+        proj: (c) => ({ f: `=${p("tech", c)}*(1+${S.ref("techG")})`, s: "num1" }),
+    });
+    m.line("other", "Distribution, advisory & other (same % of base fees)", "US$ B", {
+        base: { f: "=1.355+0.277", s: "inNum1" },
+        proj: (c) => ({ f: `=${ref("base", c)}*${abs("other", C)}/${abs("base", C)}`, s: "num1" }),
+    });
+    m.line("rev", "Total revenue", "US$ B", {
+        labelStyle: "totalLabel",
+        base: { f: `=${ref("base", C)}+${ref("perf", C)}+${ref("tech", C)}+${ref("other", C)}`, s: "num1Bold" },
+        proj: (c) => ({ f: `=${ref("base", c)}+${ref("perf", c)}+${ref("tech", c)}+${ref("other", c)}`, s: "num1Bold" }),
+    });
+    m.line("revG", "  growth", "%", {
+        base: { f: `=${ref("rev", C)}/20.407-1`, s: "pct" },
+        proj: (c) => ({ f: `=${ref("rev", c)}/${p("rev", c)}-1`, s: "pct" }),
+    });
+    m.line("revChk", "  reported revenue (dashboard, check)", "US$ B", { base: { f: `=${inRef("IN_REV_FY")}`, s: "linkNum" } });
+
+    // Earnings
+    m.line("mgn", "Adj. operating income / total revenue (BLK's 44.1% uses net revenue)", "%", {
+        base: { f: `=${ref("oi", C)}/${ref("rev", C)}`, s: "pct" },
+        proj: (_c, k) => ({ f: `=${abs("mgn", C)}+(${S.ref("mgn")}-${abs("mgn", C)})*${k}/${N}`, s: "pct" }),
+    });
+    m.line("oi", "Operating income, as adjusted", "US$ B", {
+        labelStyle: "labelBold",
+        base: { v: 9.6, s: "inNum1" },
+        proj: (c) => ({ f: `=${ref("rev", c)}*${ref("mgn", c)}`, s: "num1" }),
+    });
+    m.line("nonOp", "Nonoperating income, less NCI (as adjusted)", "US$ B", {
+        base: { v: 0.251, s: "inNum1" },
+        proj: (c) => ({ f: `=${p("nonOp", c)}`, s: "num1" }),
+    });
+    m.line("ni", "Net income, as adjusted", "US$ B", {
+        labelStyle: "totalLabel",
+        base: { v: 7.736, s: "inNum1" },
+        proj: (c) => ({ f: `=(${ref("oi", c)}+${ref("nonOp", c)})*(1-${S.ref("tax")})`, s: "num1Bold" }),
+    });
+    m.line("shares", "Diluted shares (incl. Subco units)", "M", {
+        base: { v: 160.9, s: "inNum1" },
+        proj: (c) => ({ f: `=${p("shares", c)}*(1-${S.ref("shareRed")})`, s: "num1" }),
+    });
+    m.line("eps", "EPS, as adjusted", "US$", {
+        labelStyle: "labelBold",
+        base: { v: 48.09, s: "inNum" },
+        proj: (c) => ({ f: `=${ref("ni", c)}*1000/${ref("shares", c)}`, s: "numBold" }),
+    });
+    m.line("epsG", "  growth", "%", { proj: (c) => ({ f: `=${ref("eps", c)}/${p("eps", c)}-1`, s: "pct" }) });
+
+    // Per share & valuation
+    const P0 = inRef("IN_PRICE");
+    m.line("dps", "Dividend per share (2026E = 4 × $5.73 announced)", "US$", {
+        base: { v: 20.84, s: "inNum" },
+        proj: (c) => c === F ? { v: 22.92, s: "inNum" } : { f: `=${p("dps", c)}*(1+${S.ref("dpsG")})`, s: "num" },
+    });
+    m.line("payout", "  payout ratio", "%", {
+        base: { f: `=${ref("dps", C)}/${ref("eps", C)}`, s: "pct" },
+        proj: (c) => ({ f: `=${ref("dps", c)}/${ref("eps", c)}`, s: "pct" }),
+    });
+    m.line("pe", "P/E (2026E = today's price; straight line to exit P/E)", "x", {
+        proj: (c, k) => c === F
+            ? { f: `=${P0}/${ref("eps", c)}`, s: "mult" }
+            : { f: `=${abs("pe", F)}+(${S.ref("exitPE")}-${abs("pe", F)})*${k - 1}/${N - 1}`, s: "mult" },
+    });
+    m.line("price", "Share price", "US$", {
+        proj: (c) => c === F ? { f: `=${P0}`, s: "linkNum" } : { f: `=${ref("eps", c)}*${ref("pe", c)}`, s: "num" },
+    });
+    m.line("cf", "Cash flow to shareholder", "US$", {
+        labelStyle: "labelBold",
+        proj: (c) => ({
+            f: c === F ? `=-${P0}` : c === Lc ? `=${ref("dps", c)}+${ref("price", c)}` : `=${ref("dps", c)}`,
+            s: "numBold",
+        }),
+    });
+
+    // Returns
+    m.single("irr", "IRR (price + dividends)", "%", `=IRR(${ref("cf", F)}:${ref("cf", Lc)})`, "outPct", "labelBold");
+    m.single("target", `Target price ${ctx.targetYear}E`, "US$", `=${ref("price", Lc)}`, "outUsd", "labelBold");
+    m.single("upside", "Upside to target", "%", `=${abs("target", F)}/${P0}-1`, "pct");
+    m.single("epsCagr", `EPS CAGR ${START_YEAR}–${ctx.targetYear}`, "%", `=(${ref("eps", Lc)}/${ref("eps", F)})^(1/${n})-1`, "pct");
+    m.single("aumT", `AUM ${ctx.targetYear}E`, "US$ T", `=${ref("aum", Lc)}/1000`, "num1");
+    m.single("divc", "Dividend contribution to IRR", "%", `=${abs("irr", F)}-((${abs("target", F)}/${P0})^(1/${n})-1)`, "pct");
+
+    const exitPE = abs("pe", Lc), cagr = abs("epsCagr", F);
+    m.sensitivity(next, {
+        title: "SENSITIVITY — IRR",
+        note: "Rows: exit P/E. Columns: EPS CAGR. Center cell = model IRR; other cells keep the model's dividend contribution.",
+        corner: "Exit P/E ↓ · EPS CAGR →",
+        rowHeads: [-4, -2, 0, 2, 4].map((d) => `=${exitPE}+(${d})`),
+        rowStyle: "sensHeadMult",
+        colHeads: [-0.04, -0.02, 0, 0.02, 0.04].map((d) => `=${cagr}+(${d})`),
+        colStyle: "sensHead",
+        cell: (r, c) => `=((${abs("eps", F)}*(1+${c})^${n}*${r})/${P0})^(1/${n})-1+${abs("divc", F)}`,
+    });
+
+    const M = (name: string, col = F) => `=Model!${abs(name, col)}`;
+    const links = linkSheet([
+        { key: "OUT_IRR", desc: "IRR (price + dividends)", f: M("irr"), s: "outPct" },
+        { key: "OUT_TARGET", desc: `Target price ${ctx.targetYear}E`, f: M("target"), s: "outUsd" },
+        { key: "OUT_UPSIDE", desc: "Upside to target", f: M("upside"), s: "outPct" },
+        { key: "OUT_EPS_CAGR", desc: "EPS CAGR", f: M("epsCagr"), s: "outPct" },
+        { key: "OUT_EXIT_PE", desc: `Exit P/E ${ctx.targetYear}E`, f: M("pe", Lc), s: "outMult" },
+    ]);
+    return workbook(ctx.ticker, m.sheet(), S.sheet, links);
+}
+
 // ─── Registry ───────────────────────────────────────────────────────────────
 
 const TEMPLATES: Record<string, (ctx: TemplateContext) => WorkbookData> = {
     MA: buildMa,
     META: buildMeta,
+    BLK: buildBlk,
 };
 
 export const hasSheetTemplate = (ticker: string) => ticker in TEMPLATES;
