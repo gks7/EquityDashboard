@@ -67,6 +67,7 @@ LIVE = [
     _spec("Credit", "KRE", "KRE", pol=1),
     _spec("FX", "DX-Y.NYB", "DXY", pol=-1),
     _spec("FX", "JPY=X", "USD/JPY"),
+    _spec("FX", "EURUSD=X", "EUR/USD", dec=4),
     _spec("FX", "BRL=X", "USD/BRL", dec=4),
     _spec("FX", "MXN=X", "USD/MXN", dec=3),
     _spec("FX", "CLP=X", "USD/CLP", dec=1),
@@ -80,7 +81,7 @@ LIVE = [
 ]
 # Components of the market rows in the page table ("Último" column).
 TABLE_TICKERS = ["SPY", "XLY", "XLP", "SMH", "XHB", "IYT", "XRT", "IWM", "RSP", "KRE", "CEW", "IEF", "VGIT",
-                 "DX-Y.NYB", "JPY=X", "HG=F", "GC=F", "CL=F", "BTC-USD",
+                 "DX-Y.NYB", "JPY=X", "EURUSD=X", "HG=F", "GC=F", "CL=F", "BTC-USD",
                  "BRL=X", "MXN=X", "CLP=X", "COP=X", "PEN=X", "ARS=X",
                  "EWZ", "EWJ", "VGK", "EWY", "MCHI", "EWT", "INDA", "EWW",
                  "XLK", "XLC", "XLF", "XLV", "XLI", "XLE", "XLB", "XLU", "XLRE"]

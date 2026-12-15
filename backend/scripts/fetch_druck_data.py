@@ -133,6 +133,8 @@ IND = [
       why="Dólar subindo aperta quem tem dívida em dólar e encolhe a liquidez global."),
     I(id="JPY=X", block="fx", name="USD/JPY", src="yf", unit="px", dec=1,
       why="Iene é a moeda de funding do carry trade; valorização brusca do iene (USD/JPY caindo rápido) desmonta posições alavancadas."),
+    I(id="EURUSD=X", block="fx", name="EUR/USD", src="yf", unit="px", dec=4,
+      why="O cruzamento mais líquido do mundo e o maior peso do DXY (~58%). Subindo = dólar fraco; reflete o diferencial Fed × BCE. Fora do placar para não contar o dólar duas vezes."),
     I(id="CEW", block="fx", name="Moedas emergentes (CEW)", src="yf", unit="px", dec=2, pre="US$ ", pol=1,
       why="Cesta de moedas emergentes. Subindo = dólar fraco e apetite a risco global."),
     # América Latina (Yahoo "XXX=X" = unidades da moeda por US$)
