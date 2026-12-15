@@ -28,6 +28,7 @@ import pandas as pd
 from .statement import AliasMatcher, dealing_date
 from .admin_report import lead_month_ends
 from .custody import CUSTODY_SUFFIX
+from .alpha import INDEX_CODES as ALPHA_INDEX_CODES, load_proxies, compute_alpha
 
 FUND_POSITION_NAME = 'TOTAL RETURN'       # bloomberg.PositionSnapshot.fund icontains
 NAV_FUND_NAME = 'IGFWM TOTAL RETURN'
@@ -191,13 +192,15 @@ def load_inputs(today=None):
             for r in AdminNAVReport.objects.order_by('date')]
 
     idx = pd.DataFrame(list(HistIndexPrice.objects.filter(
-        asset__in=['SPX Index', 'CCMP Index', 'BTSISOFR Index', 'SOFRRATE Index'], flt_value__isnull=False).values('date', 'asset', 'flt_value')))
+        asset__in=['SPX Index', 'CCMP Index', 'BTSISOFR Index', 'SOFRRATE Index', *ALPHA_INDEX_CODES], flt_value__isnull=False).values('date', 'asset', 'flt_value')))
+    first_idx = pd.to_datetime(idx[idx.asset.isin(ALPHA_INDEX_CODES)].date).min() if not idx.empty else None
+    proxies = load_proxies(first_idx.date()) if first_idx is not None and not pd.isna(first_idx) else {}
 
     from finance.models import ManualFundFlow
     manual_flows = {r.date: (r.subscription or 0.0) - (r.redemption or 0.0) for r in ManualFundFlow.objects.all()}
 
     return dict(cfg=cfg, aliases=aliases, matcher=matcher, cutover=cutover, ps=ps, led=led, items=items, off=off,
-                reps=reps, idx=idx, manual_flows=manual_flows, today=today or dt.date.today(),
+                reps=reps, idx=idx, proxies=proxies, manual_flows=manual_flows, today=today or dt.date.today(),
                 fx_info=fx_info, custody=custody)
 
 
@@ -808,6 +811,10 @@ def compute(today=None):
     bm = benchmarks(I['idx'], pab, f.index.min(), f.index.max())
     I['bench_info'] = bm.attrs.get('info', [])
     payload, frames = build_payload(I, f, pab, bm, anchors, adj, eng, subs, subs_by_deal, avg_cost, kinds, hwm, warnings)
+    try:
+        payload['alpha'] = _jsonify(compute_alpha(I, f, pab, bm))
+    except Exception as e:                      # the decomposition must never take the page down
+        payload['alpha'] = dict(rows=[], info=[f'Decomposição vs neutro falhou: {e}'], neutral='BMA3070 Index')
     return payload, frames
 
 

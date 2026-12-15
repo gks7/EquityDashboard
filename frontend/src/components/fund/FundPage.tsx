@@ -16,6 +16,7 @@ import { RefreshCcw, Upload, Download, CheckCircle2, AlertTriangle, XCircle, Inf
 import { authFetch } from "@/lib/authFetch";
 import DayView from "./DayView";
 import RiskView from "./RiskView";
+import AlphaView, { type AlphaData } from "./AlphaView";
 
 const API = `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/igf-tr/performance`;
 
@@ -39,6 +40,7 @@ interface Payload {
   engine_check: { month_end: string; est: number; off: number; bps: number }[];
   checks: Check[]; hwm: number; method: { cutover: string; last_official_daily: string; admin_reports: string[] };
   run?: { created_at: string; duration_s: number };
+  alpha?: AlphaData;
 }
 interface ManualEntry { id: number; trade_date: string; type: string; asset_id: string; units: number; amount: number; note: string; }
 
@@ -277,7 +279,7 @@ function Body({ data, reload }: { data: Payload; reload: () => void }) {
 
       {tab === "hoje" && <DayView nav={data.kpi.nav} />}
       {tab === "ativos" && <AssetsTable data={data} />}
-      {tab === "atribuicao" && <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 sm:gap-6"><ContribChart data={data} /><AttribTable data={data} /></div>}
+      {tab === "atribuicao" && <div className="space-y-5 sm:space-y-6"><AlphaView alpha={data.alpha} asof={data.asof} /><div className="grid grid-cols-1 xl:grid-cols-2 gap-5 sm:gap-6"><ContribChart data={data} /><AttribTable data={data} /></div></div>}
       {tab === "risco" && <RiskView data={data} />}
       {tab === "pl" &&<div className="grid grid-cols-1 xl:grid-cols-2 gap-5 sm:gap-6"><NavChart data={data} /><SubsChart data={data} /></div>}
       {tab === "conciliacao" && <div className="space-y-5 sm:space-y-6"><Checks data={data} /><ManualEntries onChange={reload} /><HowTo data={data} /></div>}

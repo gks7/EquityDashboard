@@ -463,3 +463,97 @@ class AmortizingBondTests(TestCase):
         I, g = self.setup([])
         self.assertAlmostEqual(g.loc[dt.date(2026, 3, 31), 'units'], 120000.0)
         self.assertAlmostEqual(g.loc[dt.date(2026, 4, 6), 'units'], 100000.0)
+
+
+class AlphaVsNeutralTests(TestCase):
+    """Decomposition against BMA3070 (30% B500T + 70% LBUSTRUU, monthly rebalance)."""
+
+    def setUp(self):
+        from finance.perf import alpha
+        self.a = alpha
+        rng = np.random.default_rng(7)
+        self.days = pd.bdate_range('2025-01-31', '2025-04-30')
+        n = len(self.days)
+        self.eq = pd.Series(100 * np.cumprod(1 + rng.normal(0.0004, 0.01, n)), index=self.days)
+        self.fi = pd.Series(100 * np.cumprod(1 + rng.normal(0.0002, 0.003, n)), index=self.days)
+        self.bma = self.a.mix(self.eq, self.fi)
+        self.lv = pd.DataFrame({alpha.NEUTRAL: self.bma, alpha.EQ_LEG: self.eq, alpha.FI_LEG: self.fi})
+
+    def fund(self, fee=0.0, tilt=0.0, alpha_eq=0.0):
+        """A fund holding the neutral (plus an equity tilt), paying `fee` a day and beating the equity leg by alpha_eq a day."""
+        W = self.a.drift_weight(self.eq, self.fi)
+        be, bf = self.eq.pct_change(), self.fi.pct_change()
+        nav, rows, navs = 100.0, [], []
+        for i, d in enumerate(self.days):
+            if i:
+                we = W.iloc[i] + tilt
+                me, mf = nav * we, nav * (1 - we)
+                pe, pf = me * (be.iloc[i] + alpha_eq), mf * bf.iloc[i]
+                rows += [dict(date=d, bucket='ETFs de ações', mv_open=me, net_invested=0.0, pnl=pe),
+                         dict(date=d, bucket='ETFs de crédito', mv_open=mf, net_invested=0.0, pnl=pf)]
+                nav = nav + pe + pf - nav * fee
+            navs.append(nav)
+        f = pd.DataFrame({'nav': navs, 'cota': np.array(navs) / 100}, index=self.days)
+        return f, pd.DataFrame(rows)
+
+    def test_mix_rebalances_at_month_end(self):
+        feb = self.days[(self.days > '2025-01-31') & (self.days <= '2025-02-28')]
+        m0 = pd.Timestamp('2025-01-31')
+        exp = 0.3 * self.eq[feb[-1]] / self.eq[m0] + 0.7 * self.fi[feb[-1]] / self.fi[m0]
+        self.assertAlmostEqual(self.bma[feb[-1]] / self.bma[m0], exp, places=10)
+        self.assertAlmostEqual(self.a.drift_weight(self.eq, self.fi)[pd.Timestamp('2025-03-03')], 0.3, places=12)
+
+    def test_neutral_fund_has_no_alpha(self):
+        f, pab = self.fund()
+        d = self.a.daily_effects(f, pab, self.lv, None)
+        for k in self.a.EFFECTS:
+            self.assertLess(d[k].abs().max(), 1e-10, k)
+
+    def test_effects_add_up_and_land_in_the_right_bucket(self):
+        f, pab = self.fund(fee=0.01 / 360, tilt=0.1, alpha_eq=0.0002)
+        d = self.a.daily_effects(f, pab, self.lv, None)
+        np.testing.assert_allclose(d[self.a.EFFECTS].sum(axis=1), d.rp - d.rb, atol=1e-12)
+        rows = self.a.monthly(d, None)
+        for r in rows:
+            self.assertAlmostEqual(sum(r[k] for k in self.a.EFFECTS), r['fund'] - r['bench'], places=10)
+        tot = {k: sum(r[k] for r in rows) for k in self.a.EFFECTS}
+        self.assertAlmostEqual(tot['rep'], 0.0, places=10)
+        self.assertLess(tot['other'], 0)                          # the fee
+        self.assertGreater(tot['sel_eq'], 0)                      # the equity alpha
+        self.assertAlmostEqual(tot['sel_fi'], 0.0, places=10)
+        Rp, Rb, e = self.a.link(d.rp, d.rb, d[self.a.EFFECTS])    # whole period, linked
+        self.assertAlmostEqual(float(e.sum()), Rp - Rb, places=12)
+        self.assertAlmostEqual(Rp, f.cota.iloc[-1] / f.cota.iloc[0] - 1, places=12)
+
+    def test_without_index_history_it_says_so(self):
+        idx = pd.DataFrame(columns=['date', 'asset', 'flt_value'])
+        lv, last, info = self.a.neutral_levels(idx, {}, self.days)
+        self.assertIsNone(lv)
+        self.assertIn('BMA3070', info[0])
+
+    def test_indices_are_carried_by_etfs_after_the_last_close(self):
+        cut = pd.Timestamp('2025-03-14')
+        rows = [dict(date=d.date(), asset=c, flt_value=float(s[d])) for c, s in self.lv.items() for d in s.index if d <= cut]
+        idx = pd.DataFrame(rows)
+        prox = {'IVV': self.eq * 5.0, 'AGG': self.fi * 0.9}
+        lv, last, info = self.a.neutral_levels(idx, prox, self.days)
+        self.assertEqual(last, cut)
+        self.assertFalse(lv.isna().any().any())
+        for c in self.lv.columns:                                 # proxies move exactly like the indices here
+            np.testing.assert_allclose(lv[c].pct_change().dropna(), self.lv[c].pct_change().dropna(), atol=1e-10)
+        self.assertTrue(any('estimativa' in i for i in info))
+        lv2, _, info2 = self.a.neutral_levels(idx, {}, self.days)
+        self.assertTrue(lv2[self.a.NEUTRAL][self.days > cut].isna().all())
+        self.assertTrue(any('para em' in i for i in info2))
+
+    def test_closes_stored_a_day_late_from_some_month_on_are_redated(self):
+        late = self.eq.copy()
+        cut = pd.Timestamp('2025-03-01')
+        after = late.index >= cut
+        stored = pd.concat([late[~after], pd.Series(late[after].values[:-1], index=late.index[after][1:])])   # from March, each close lands a day later
+        lags = self.a.month_lags(stored, self.eq * 3)
+        self.assertEqual(lags[pd.Period('2025-02', 'M')], 0)
+        self.assertEqual(lags[pd.Period('2025-04', 'M')], 1)
+        fixed = self.a.redate(stored, lags, self.eq.index)
+        common = fixed.index.intersection(self.eq.index)
+        np.testing.assert_allclose(fixed[common].values, self.eq[common].values)
