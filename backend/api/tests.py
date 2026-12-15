@@ -503,3 +503,43 @@ class CommitteeMeetingTests(TestCase):
     def test_requires_authentication(self):
         res = APIClient().get("/api/committee/meetings/")
         self.assertEqual(res.status_code, 401)
+
+
+class YieldNetOfTerTests(TestCase):
+    """The upload's yields are the ETF portfolio's YTM, gross of the ETF's own TER."""
+
+    def setUp(self):
+        from finance.models import AssetAlias
+        # 0027 seeds the TER of the fund's ETFs onto the aliases 0024 created.
+        self.assertEqual(AssetAlias.objects.get(asset_id='SDHA').expense_ratio, 0.45)
+        AssetAlias.objects.update_or_create(asset_id='NEWHY', defaults=dict(
+            asset_class='Fixed Income', sub_class='HY ETF', tickers='NEWHY LN EQUITY'))
+        self.snap = PortfolioSnapshot.objects.create(date="2026-12-15")
+
+    def _item(self, ticker, ytw, specific_type='Fixed Income Index'):
+        return PortfolioItem.objects.create(
+            snapshot=self.snap, ticker=ticker, asset_type='Fixed Income', specific_type=specific_type,
+            quantity=1.0, average_cost=1.0, market_value=100.0, yield_to_worst=ytw)
+
+    def test_etf_with_ter(self):
+        data = PortfolioItemSerializer(self._item('SDHA LN EQUITY', 0.0806)).data
+        self.assertEqual(data['expense_ratio'], 0.45)
+        self.assertAlmostEqual(data['yield_net'], 0.0761)
+
+    def test_bond_yield_is_already_net(self):
+        data = PortfolioItemSerializer(self._item('CHTR 6.375 09/01/29', 0.0689, 'Corporate Bonds')).data
+        self.assertIsNone(data['expense_ratio'])
+        self.assertAlmostEqual(data['yield_net'], 0.0689)
+
+    def test_etf_without_ter_has_no_net_yield(self):
+        data = PortfolioItemSerializer(self._item('NEWHY LN EQUITY', 0.08)).data
+        self.assertIsNone(data['yield_net'])
+
+    def test_list_endpoint_carries_net_yield(self):
+        self._item('HYCB NA EQUITY', 0.0849)
+        client = APIClient()
+        client.force_authenticate(user=User.objects.create_user("ter", password="pw"))
+        row = client.get('/api/portfolio/').json()
+        row = (row['results'] if isinstance(row, dict) else row)[0]
+        self.assertEqual(row['expense_ratio'], 0.20)
+        self.assertAlmostEqual(row['yield_net'], 0.0829)

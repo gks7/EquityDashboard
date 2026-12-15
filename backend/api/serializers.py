@@ -1,4 +1,5 @@
 import math
+import re
 
 from rest_framework import serializers
 from finance.models import Stock, InvestmentThesis, Estimate5Y, PortfolioItem, ValuationModel, PortfolioSnapshot
@@ -77,8 +78,32 @@ class PortfolioSnapshotSerializer(serializers.ModelSerializer):
         model = PortfolioSnapshot
         fields = '__all__'
 
+def _asset_key(ticker):
+    """'SDHA LN EQUITY' -> 'SDHA' (same rule as the performance engine's asset ids)."""
+    t = re.sub(r'\s+(EQUITY|CORP|GOVT)$', '', ticker.strip(), flags=re.I)
+    m = re.fullmatch(r'(\S+)\s+[A-Z]{2}', t)
+    return (m.group(1) if m else t).upper()
+
+
+def _alias_lookup():
+    """Every name an asset goes by (asset id, Bloomberg tickers, ISIN) -> (expense_ratio, sub_class)."""
+    from finance.models import AssetAlias
+    out = {}
+    for a in AssetAlias.objects.only('asset_id', 'tickers', 'isin', 'expense_ratio', 'sub_class'):
+        val = (a.expense_ratio, a.sub_class or '')
+        names = [a.asset_id, a.isin] + [t for t in (a.tickers or '').split(',')]
+        for n in names:
+            if n and n.strip():
+                out.setdefault(n.strip().upper(), val)
+    return out
+
+
 class PortfolioItemSerializer(JsonSafeSerializerMixin, serializers.ModelSerializer):
     stock_details = StockSerializer(source='stock', read_only=True)
+    # Yield net of the ETF's own fee. The yields typed / scraped into the upload sheet are
+    # the ETF portfolio's average YTM, gross of the TER, which the fund pays inside the price.
+    expense_ratio = serializers.SerializerMethodField()
+    yield_net = serializers.SerializerMethodField()
     stock_id = serializers.PrimaryKeyRelatedField(
         queryset=Stock.objects.all(), source='stock', write_only=True, required=False, allow_null=True
     )
@@ -94,6 +119,34 @@ class PortfolioItemSerializer(JsonSafeSerializerMixin, serializers.ModelSerializ
     class Meta:
         model = PortfolioItem
         fields = '__all__'
+
+    def _alias(self, obj):
+        # One AssetAlias query per response, not per row: the list serializer's children
+        # share the root's context dict.
+        lookup = self.context.get('_alias_lookup') if isinstance(self.context, dict) else None
+        if lookup is None:
+            lookup = _alias_lookup()
+            if isinstance(self.context, dict):
+                self.context['_alias_lookup'] = lookup
+        for key in ((obj.ticker or '').strip().upper(), _asset_key(obj.ticker or ''), (obj.isin or '').strip().upper()):
+            if key and key in lookup:
+                return lookup[key]
+        return (None, '')
+
+    def get_expense_ratio(self, obj):
+        return self._alias(obj)[0]
+
+    def get_yield_net(self, obj):
+        ytw = obj.yield_to_worst
+        if not ytw:
+            return None
+        ter, sub_class = self._alias(obj)
+        if ter is not None:
+            return ytw - ter / 100.0
+        # A bond pays no fund fee: its yield is already net. An ETF without a TER on file
+        # has an unknown net yield; say so instead of passing the gross figure off as net.
+        is_etf = 'ETF' in sub_class or (obj.specific_type or '').endswith('Index')
+        return None if is_etf else ytw
 
 from finance.models import MoatScore, MoatRanking, HistCashTransaction, HistIndexPrice, AssetPositionHistOfficial, NAVPosition
 

@@ -47,6 +47,10 @@ export interface PortfolioHolding {
   best_eps: number | null;
   eps_lt_growth: number | null;
   yield_to_worst: number | null;
+  /** ETF TER in % a year (0.45 = 0.45%); null for bonds and for ETFs with no TER on file. */
+  expense_ratio?: number | null;
+  /** Yield net of the ETF's TER, as a fraction like yield_to_worst; null when unknown. */
+  yield_net?: number | null;
   duration: number | null;
   rating: string | null;
   stock_details?: {
@@ -397,6 +401,14 @@ export default function DayView({ nav }: {
         case "ytw":
           av = a.yield_to_worst || 0;
           bv = b.yield_to_worst || 0;
+          break;
+        case "ter":
+          av = a.expense_ratio || 0;
+          bv = b.expense_ratio || 0;
+          break;
+        case "ytw_net":
+          av = a.yield_net ?? a.yield_to_worst ?? 0;
+          bv = b.yield_net ?? b.yield_to_worst ?? 0;
           break;
         case "duration":
           av = a.duration || 0;
@@ -1149,6 +1161,13 @@ export default function DayView({ nav }: {
         const wAvgYtw = fiValue > 0
           ? fixedIncome.reduce((s, h) => s + (h.yield_to_worst || 0) * h.current_value, 0) / fiValue * 100
           : 0;
+        // Net of each ETF's TER. An ETF with no TER on file keeps its gross yield here,
+        // and the card says how many of them there are.
+        const wAvgYtwNet = fiValue > 0
+          ? fixedIncome.reduce((s, h) => s + (h.yield_net ?? h.yield_to_worst ?? 0) * h.current_value, 0) / fiValue * 100
+          : 0;
+        const etfFeesYear = fixedIncome.reduce((s, h) => s + (h.expense_ratio || 0) / 100 * h.current_value, 0);
+        const missingTer = fixedIncome.filter((h) => h.yield_to_worst && h.yield_net == null).length;
         const wAvgDur = fiValue > 0
           ? fixedIncome.reduce((s, h) => s + (h.duration || 0) * h.current_value, 0) / fiValue
           : 0;
@@ -1174,6 +1193,13 @@ export default function DayView({ nav }: {
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400 mb-1">Wtd Avg YTW</p>
                   <p className="text-lg sm:text-xl font-bold text-amber-600 dark:text-amber-400">{wAvgYtw.toFixed(2)}%</p>
+                </div>
+                <div title="Yield menos o TER de cada ETF (custo do ETF, já embutido no preço). Bonds não têm TER.">
+                  <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400 mb-1">YTW líquido de TER</p>
+                  <p className="text-lg sm:text-xl font-bold text-amber-600 dark:text-amber-400">{wAvgYtwNet.toFixed(2)}%</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    TER ≈ ${fmt(etfFeesYear)}/ano{missingTer > 0 ? ` · ${missingTer} ETF sem TER` : ""}
+                  </p>
                 </div>
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400 mb-1">Wtd Avg Duration</p>
@@ -1315,6 +1341,10 @@ export default function DayView({ nav }: {
                         <span className="font-semibold text-slate-900 dark:text-white">
                           {((hoveredDot.yield_to_worst || 0) * 100).toFixed(2)}%
                         </span>
+                        <span className="text-slate-400">YTW líq.</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {hoveredDot.yield_net != null ? `${(hoveredDot.yield_net * 100).toFixed(2)}%` : "—"}
+                        </span>
                         <span className="text-slate-400">Duration</span>
                         <span className="font-semibold text-slate-900 dark:text-white">
                           {hoveredDot.duration?.toFixed(2)}y
@@ -1347,12 +1377,14 @@ export default function DayView({ nav }: {
                         ["total_pnl", "Total PnL %"],
                         ["rating", "Rating"],
                         ["ytw", "YTW"],
+                        ["ter", "TER"],
+                        ["ytw_net", "YTW líq."],
                         ["duration", "Duration"],
                       ].map(([k, label]) => (
                         <th
                           key={k}
                           onClick={() => toggleSort(k)}
-                          className={`px-4 py-3 cursor-pointer group ${k !== "ticker" ? "text-right" : ""} ${["ytw", "duration", "rating"].includes(k) ? "bg-amber-50/30 dark:bg-amber-900/10" : ""
+                          className={`px-4 py-3 cursor-pointer group ${k !== "ticker" ? "text-right" : ""} ${["ytw", "ter", "ytw_net", "duration", "rating"].includes(k) ? "bg-amber-50/30 dark:bg-amber-900/10" : ""
                             }`}
                         >
                           <span className="inline-flex items-center">
@@ -1420,6 +1452,12 @@ export default function DayView({ nav }: {
                         <td className="px-4 py-3 text-right font-bold text-amber-700 dark:text-amber-400 bg-amber-50/10">
                           {item.yield_to_worst ? `${(item.yield_to_worst * 100).toFixed(2)}%` : "—"}
                         </td>
+                        <td className="px-4 py-3 text-right font-medium text-slate-500 dark:text-slate-400 bg-amber-50/10 tabular-nums">
+                          {item.expense_ratio != null ? `${item.expense_ratio.toFixed(2)}%` : "—"}
+                        </td>
+                        <td className="px-4 py-3 text-right font-bold text-amber-700 dark:text-amber-400 bg-amber-50/10 tabular-nums">
+                          {item.yield_net != null ? `${(item.yield_net * 100).toFixed(2)}%` : "—"}
+                        </td>
                         <td className="px-4 py-3 text-right font-medium text-amber-700 dark:text-amber-400 bg-amber-50/10">
                           {item.duration ? `${item.duration.toFixed(2)}y` : "—"}
                         </td>
@@ -1486,7 +1524,7 @@ export default function DayView({ nav }: {
                   </div>
 
                   {/* Row 3: FI-specific */}
-                  <div className="grid grid-cols-3 gap-3 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="grid grid-cols-4 gap-3 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                     <div>
                       <p className="text-[10px] uppercase tracking-wider text-amber-500 mb-0.5">Rating</p>
                       <p className="text-xs font-bold text-amber-700 dark:text-amber-400">{item.rating || "—"}</p>
@@ -1495,6 +1533,12 @@ export default function DayView({ nav }: {
                       <p className="text-[10px] uppercase tracking-wider text-amber-500 mb-0.5">YTW</p>
                       <p className="text-xs font-bold text-amber-700 dark:text-amber-400 tabular-nums">
                         {item.yield_to_worst ? `${(item.yield_to_worst * 100).toFixed(2)}%` : "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wider text-amber-500 mb-0.5">YTW líq.</p>
+                      <p className="text-xs font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                        {item.yield_net != null ? `${(item.yield_net * 100).toFixed(2)}%` : "—"}
                       </p>
                     </div>
                     <div>

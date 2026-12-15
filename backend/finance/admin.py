@@ -13,10 +13,11 @@ admin.site.register(ManualFundFlow)
 
 @admin.register(AssetAlias)
 class AssetAliasAdmin(admin.ModelAdmin):
-    list_display = ('asset_id', 'name', 'asset_class', 'sub_class', 'sector', 'isin', 'tickers', 'auto_created')
+    list_display = ('asset_id', 'name', 'asset_class', 'sub_class', 'sector', 'isin', 'tickers', 'expense_ratio',
+                    'auto_created')
     search_fields = ('asset_id', 'name', 'isin', 'tickers')
     list_filter = ('auto_created', 'asset_class', 'sub_class')
-    list_editable = ('auto_created',)
+    list_editable = ('expense_ratio', 'auto_created')
 
 
 @admin.register(BankTransaction)
