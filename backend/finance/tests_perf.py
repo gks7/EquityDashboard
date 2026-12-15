@@ -525,6 +525,26 @@ class AlphaVsNeutralTests(TestCase):
         self.assertAlmostEqual(float(e.sum()), Rp - Rb, places=12)
         self.assertAlmostEqual(Rp, f.cota.iloc[-1] / f.cota.iloc[0] - 1, places=12)
 
+    def test_a_switch_inside_a_class_does_not_change_its_weight(self):
+        f, pab = self.fund()
+        day = pab.date.iloc[40]
+        base = self.a.daily_effects(f, pab, self.lv, None)
+        eq = pab[(pab.date == day) & (pab.bucket == 'ETFs de ações')].iloc[0]
+        # Same equity sleeve, split into SPY sold and QQQ bought for 10% of the NAV: nothing changes.
+        switch = pd.DataFrame([dict(date=day, bucket='ETFs de ações', mv_open=eq.mv_open, net_invested=-10.0, pnl=eq.pnl),
+                               dict(date=day, bucket='ETFs de ações', mv_open=0.0, net_invested=10.0, pnl=0.0)])
+        pab2 = pd.concat([pab.drop(eq.name), switch], ignore_index=True)
+        d = self.a.daily_effects(f, pab2, self.lv, None)
+        self.assertAlmostEqual(d.we[day], base.we[day], places=12)
+        for k in self.a.EFFECTS:
+            self.assertAlmostEqual(d[k][day], base[k][day], places=12, msg=k)
+        # Net buying still adds to the weight; net selling keeps the opening value.
+        buy = pab2.copy(); buy.loc[buy.index[-1], 'net_invested'] = 15.0
+        self.assertAlmostEqual(self.a.daily_effects(f, buy, self.lv, None).we[day] - base.we[day],
+                               5.0 / f.nav.shift(1)[day], places=12)
+        sell = pab2.copy(); sell.loc[sell.index[-1], 'net_invested'] = 0.0
+        self.assertAlmostEqual(self.a.daily_effects(f, sell, self.lv, None).we[day], base.we[day], places=12)
+
     def test_without_index_history_it_says_so(self):
         idx = pd.DataFrame(columns=['date', 'asset', 'flt_value'])
         lv, last, info = self.a.neutral_levels(idx, {}, self.days)

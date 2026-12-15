@@ -7,7 +7,7 @@ return) + 70% LBUSTRUU Index (US Aggregate, total return). The fund's daily retu
     R_fund − R_neutral = allocation + equity selection + bond selection + replica + fees/other
 
 with three classes, equities (e), bonds (f) and cash (c), fund weights w_i at the day's open
-(market value + cash put in that day, over the previous NAV) and neutral weights W_i drifted from
+(market value + the class's net purchases that day, over the previous NAV) and neutral weights W_i drifted from
 30/70 since the last month-end:
 
     allocation = Σ (w_i − W_i)(B_i − B)        B_c = SOFR, W_c = 0
@@ -169,8 +169,13 @@ def daily_effects(f, pab, lv, sofr):
     days = f.index
     nav_prev = f.nav.shift(1)
     cls = np.where(pab.bucket.isin(EQ_BUCKETS), 'e', np.where(pab.bucket.isin(FI_BUCKETS), 'f', 'o'))
-    g = pab.assign(cls=cls, wb=pab.mv_open.fillna(0) + pab.net_invested.clip(lower=0).fillna(0))
-    agg = g.groupby(['date', 'cls']).agg(w=('wb', 'sum'), c=('pnl', 'sum')).unstack('cls').reindex(days).fillna(0.0)
+    g = pab.assign(cls=cls, mv=pab.mv_open.fillna(0), net=pab.net_invested.fillna(0))
+    agg = g.groupby(['date', 'cls']).agg(mv=('mv', 'sum'), net=('net', 'sum'), c=('pnl', 'sum'))
+    # A class's weight is its opening value plus the cash put into it that day, net of what it sold
+    # that day: a switch inside the class (QQQ bought with SPY sold) leaves the weight unchanged.
+    # A class that sold more than it bought keeps its opening value, since it held it until the sale.
+    agg['w'] = agg.mv + agg.net.clip(lower=0)
+    agg = agg[['w', 'c']].unstack('cls').reindex(days).fillna(0.0)
     col = lambda k, c: agg[(k, c)] if (k, c) in agg.columns else pd.Series(0.0, index=days)
     we, wf = col('w', 'e') / nav_prev, col('w', 'f') / nav_prev
     ce, cf = col('c', 'e') / nav_prev, col('c', 'f') / nav_prev
