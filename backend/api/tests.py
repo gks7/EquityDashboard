@@ -338,11 +338,15 @@ class UploadExcelYTDTests(TestCase):
     """CHG_PCT_YTD is optional and arrives either as a fraction or in percent units."""
 
     def _upload(self, rows):
-        res = APIClient().post(
-            "/api/snapshots/upload_excel/",
-            {"file": _workbook(rows)},
-            format="multipart",
-        )
+        # The upload starts background threads (price refresh, performance rebuild). Left
+        # running, the rebuild writes AssetAlias rows while the next test runs and SQLite
+        # answers "database table is locked". This class only checks the parsed values.
+        with mock.patch("threading.Thread"):
+            res = APIClient().post(
+                "/api/snapshots/upload_excel/",
+                {"file": _workbook(rows)},
+                format="multipart",
+            )
         self.assertEqual(res.status_code, 201, res.content)
         return PortfolioItem.objects.latest("id")
 
@@ -387,6 +391,20 @@ class UploadExcelYTDTests(TestCase):
         self.assertIsNone(item.chg_pct_ytd)
         etf = PortfolioItem.objects.get(ticker="LQD US")
         self.assertAlmostEqual(etf.chg_pct_ytd, 8.12, places=4)
+
+    def test_small_percent_values_in_a_percent_column_are_not_scaled(self):
+        # Bloomberg's CHG_PCT_YTD is in percent units. A -0.65% next to a 10.12% used to be
+        # read as a fraction and shown as -65%.
+        self._upload([
+            ["Ticker", "Quantity", "PX_LAST", "CHG_PCT_YTD"],
+            ["AMZN US EQUITY", 100, 254.0, 10.11827],
+            ["IHYA LN EQUITY", 100, 7.3, -0.6503189],
+            ["SDHA LN EQUITY", 100, 7.1, 0.04203817],
+        ])
+        got = {i.ticker: i.chg_pct_ytd for i in PortfolioItem.objects.all()}
+        self.assertAlmostEqual(got["IHYA LN EQUITY"], -0.6503189, places=6)
+        self.assertAlmostEqual(got["SDHA LN EQUITY"], 0.04203817, places=6)
+        self.assertAlmostEqual(got["AMZN US EQUITY"], 10.11827, places=5)
 
     def test_zero_ytd_is_kept_as_zero(self):
         item = self._upload([

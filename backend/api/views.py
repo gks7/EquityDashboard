@@ -213,7 +213,25 @@ class PortfolioSnapshotViewSet(viewsets.ModelViewSet):
                         prev_items[key] = item.average_cost
             
             items_to_create = []
-            
+
+            # Which percent columns are already in percent units, decided per column and not
+            # per cell. A cell-by-cell guess ("below 1 must be a fraction") turned a real
+            # -0.65% YTD from Bloomberg into -65%. One value of 1 or more means the column is in
+            # percent units; a column whose values are all below 1 keeps the fraction reading
+            # that percent-formatted Excel cells need (0.0059 = 0.59%).
+            def _column_in_pct_units(col):
+                if col not in df.columns:
+                    return False
+                for raw in df[col]:
+                    try:
+                        if abs(float(str(raw).replace('%', '').replace(',', ''))) >= 1:
+                            return True
+                    except (TypeError, ValueError):
+                        continue
+                return False
+
+            pct_unit_cols = {c for c in df.columns if _column_in_pct_units(c)}
+
             for index, row in df.iterrows():
                 def get_val(col):
                     if col in df.columns and pd.notna(row[col]):
@@ -263,7 +281,7 @@ class PortfolioSnapshotViewSet(viewsets.ModelViewSet):
                         return None
                     # Percent-formatted Excel cells arrive as fractions (0.0059 = 0.59%),
                     # while a plain Bloomberg number is already in percent units (0.59).
-                    if val and '%' not in txt and abs(val) < 1:
+                    if val and '%' not in txt and abs(val) < 1 and col not in pct_unit_cols:
                         val = val * 100
                     return val
 
