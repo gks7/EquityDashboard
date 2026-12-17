@@ -116,6 +116,37 @@ INSTANT = [
 ]
 SHARE_AVG = ["WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic"]
 
+# ---- Red flags (redflags.py): working capital, backlog and earnings quality.
+# Balance-sheet tags, first one present wins within each family.
+RF_INSTANT = {
+    "ar": ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent",
+           "AccountsNotesAndLoansReceivableNetCurrent", "AccountsReceivableNet"],
+    "allow": ["AccountsReceivableAllowanceForCreditLossCurrent", "AllowanceForDoubtfulAccountsReceivableCurrent",
+              "AccountsReceivableAllowanceForCreditLoss"],
+    "unbilled": ["ContractWithCustomerAssetNetCurrent", "ContractWithCustomerAssetNet", "UnbilledReceivablesCurrent"],
+    "inv": ["InventoryNet", "InventoryGross"],
+    "ap": ["AccountsPayableCurrent", "AccountsPayableTradeCurrent"],
+    "defrev_cur": ["ContractWithCustomerLiabilityCurrent", "DeferredRevenueCurrent"],
+    "defrev_nc": ["ContractWithCustomerLiabilityNoncurrent", "DeferredRevenueNoncurrent"],
+    "defrev_tot": ["ContractWithCustomerLiability", "DeferredRevenue"],
+    "rpo": ["RevenueRemainingPerformanceObligation"],
+    "ppe_gross": ["PropertyPlantAndEquipmentGross"],
+    "ppe_net": ["PropertyPlantAndEquipmentNet",
+                "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization"],
+    "goodwill": ["Goodwill"],
+    "purch_oblig": ["UnrecordedUnconditionalPurchaseObligationBalanceSheetAmount", "PurchaseObligation"],
+}
+# Flow tags, first one present wins within each family.
+RF_FLOW = {
+    "dep": ["Depreciation", "DepreciationNonproduction"],
+    "nonop": ["NonoperatingIncomeExpense", "OtherNonoperatingIncomeExpense"],
+    "impair": ["GoodwillImpairmentLoss", "AssetImpairmentCharges",
+               "GoodwillAndIntangibleAssetImpairment", "ImpairmentOfIntangibleAssetsExcludingGoodwill"],
+    "inv_wd": ["InventoryWriteDown"],
+    "cap_sw": ["PaymentsToDevelopSoftware", "PaymentsForSoftware"],
+}
+RF_TAGS = sorted({t for fam in (*RF_INSTANT.values(), *RF_FLOW.values()) for t in fam})
+
 # Every us-gaap tag the pipeline downloads.
 TAGS = [
     "Revenues",
@@ -239,6 +270,7 @@ TAGS = [
     "OperatingLeaseLiability",
     "Liabilities",
 ]
+TAGS += [t for t in RF_TAGS if t not in TAGS]
 
 
 def quarter_list(today: dt.date | None = None) -> list[tuple[int, int]]:

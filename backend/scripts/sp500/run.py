@@ -22,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import aggregate, config as C, derive, macro, membership, sec, wiki
+from . import aggregate, config as C, derive, macro, membership, redflags, sec, wiki
 
 log = logging.getLogger("sp500")
 
@@ -115,6 +115,7 @@ def fetch_company(client: sec.SecClient, cik: str, predecessors: list[str] = ())
             patched.append(f["accn"])
     return {"facts": raw, "sic": (subs or {}).get("sic"), "patched": patched,
             "latest": filings[0]["report"] if filings else None,
+            "filed": filings[0]["filed"] if filings else None,
             "fetched": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
@@ -159,7 +160,7 @@ def _annotate(msg: str):
 
 # ---------------------------------------------------------------- main
 def build(today: dt.date, out_path: Path, cache: Path, offline: bool, data_dir: Path = membership.DATA_DIR,
-          skip_web: bool = False) -> dict:
+          skip_web: bool = False, redflags_path: Path | None = None) -> dict:
     reg, mem = membership.load(data_dir)
     changes: list[dict] = []
     wiki_ok = False
@@ -204,6 +205,7 @@ def build(today: dt.date, out_path: Path, cache: Path, offline: bool, data_dir: 
         sector = r.get("sector") or sic_sector(r.get("sic"))
         cos.append({"cik": cik, "t": r["ticker"].split("/")[0], "tickers": r["ticker"], "n": r["name"],
                     "s": sector, "current": bool(r.get("current")),
+                    "latest": got[cik].get("latest"), "filed": got[cik].get("filed"),
                     "m": derive.derive_company(got[cik]["facts"], sector, quarters)})
 
     P = aggregate.Panel(cos, quarters, mem["members"])
@@ -286,6 +288,12 @@ def build(today: dt.date, out_path: Path, cache: Path, offline: bool, data_dir: 
         payload["changes"] = prev["changes"]
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(payload, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    if redflags_path is not None:
+        rf = redflags.build(cos, quarters, [C.qlabel(q) for q in quarters], today)
+        redflags_path.parent.mkdir(parents=True, exist_ok=True)
+        redflags_path.write_text(json.dumps(rf, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+        log.info("wrote %s (%d KB): %d companies, %d with flags", redflags_path, redflags_path.stat().st_size // 1024,
+                 len(rf["companies"]), sum(1 for c in rf["companies"] if c["flags"]))
     if not offline:  # offline runs are for testing: never touch the committed membership files
         membership.save(reg, mem, data_dir)
     log.info("wrote %s (%d KB): %s, revenue YoY %.1f%%, %d companies",
@@ -297,12 +305,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="frontend/public/data/sp500.json")
     ap.add_argument("--cache", default=".cache/sp500")
+    ap.add_argument("--redflags-out", default="frontend/public/data/redflags.json",
+                    help="accounting red flags per company; empty string to skip")
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--today", help="YYYY-MM-DD (testing)")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     today = dt.date.fromisoformat(a.today) if a.today else dt.datetime.now(dt.timezone.utc).date()
-    build(today, Path(a.out), Path(a.cache), a.offline)
+    build(today, Path(a.out), Path(a.cache), a.offline, redflags_path=Path(a.redflags_out) if a.redflags_out else None)
 
 
 if __name__ == "__main__":

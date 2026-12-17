@@ -168,8 +168,14 @@ def derive_company(raw: dict[str, list[Fact]], sector: str, quarters: list[tuple
                     return end2lab[x]
         return _label_mid(e)
 
+    for fam in C.RF_FLOW.values():
+        for t in fam:
+            qs.setdefault(t, co.quarters(t))
+
     inst = {}
-    for t in C.INSTANT:
+    for t in list(C.INSTANT) + [t for fam in C.RF_INSTANT.values() for t in fam]:
+        if t in inst:
+            continue
         m = {}
         for e, v in co.instants(t).items():
             lab = ilab(e)
@@ -300,5 +306,12 @@ def derive_company(raw: dict[str, list[Fact]], sector: str, quarters: list[tuple
         if r["eq"] is None:
             r["eq"] = r["eq_nci"]
         r["assets"] = inst["Assets"].get(lab)
+        # red-flag inputs (redflags.py)
+        for key, fam in C.RF_INSTANT.items():
+            r[key] = next((inst[t][lab] for t in fam if lab in inst[t]), None)
+        if r["defrev_tot"] is None and (r["defrev_cur"] is not None or r["defrev_nc"] is not None):
+            r["defrev_tot"] = (r["defrev_cur"] or 0) + (r["defrev_nc"] or 0)
+        for key, fam in C.RF_FLOW.items():
+            r[key] = _first(qs, fam, lab)
         res[lab] = r
     return res

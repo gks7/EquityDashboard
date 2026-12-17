@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
-import { LayoutDashboard, List, LineChart, Settings, Sun, Moon, Shield, LogOut, TrendingUp, Activity, Menu, X, BarChart3, Gauge, ClipboardList, Landmark, Layers, Droplets } from "lucide-react";
+import { LayoutDashboard, List, LineChart, Settings, Sun, Moon, Shield, LogOut, TrendingUp, Activity, Menu, X, BarChart3, Gauge, ClipboardList, Landmark, Layers, Droplets, AlertTriangle } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
 const ADMIN_EMAIL = "gabriel@igfwm.com";
@@ -22,6 +22,7 @@ const navItems: Array<{ href: string; label: string; icon: typeof LayoutDashboar
 { href: "/macro", label: "Macro", icon: Gauge },
 { href: "/druck", label: "Druck", icon: Droplets },
 { href: "/sp500", label: "S&P 500", icon: Landmark },
+{ href: "/redflags", label: "Red Flags", icon: AlertTriangle },
 ];
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
